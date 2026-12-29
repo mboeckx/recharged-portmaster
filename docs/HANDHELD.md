@@ -76,11 +76,16 @@ uses the system's SDL2, which turns the panel and knows the buttons.
 
 ## What is tested
 
-On a PC, with Mesa's software OpenGL ES:
+On a PC only:
 
-- `mscharged-gx-check` draws its scenes, also with `--cel-simple`, and
-  `--pipelines` compiles the 656 recorded graphics states of the game.
+- `mscharged-gx-check` draws its scenes with Mesa's software OpenGL ES, also
+  with `--cel-simple`, and `--pipelines` compiles the 656 recorded graphics
+  states of the game.
+- The same states compile with Mesa's Panfrost driver for a simulated Mali-G31
+  (its drm-shim, `PAN_GPU_ID=7003`), which runs no shaders and draws nothing.
+- The AArch64 program starts, and `mscharged-gx-check` draws, under QEMU.
 - `stickless_pad_tests` plays a virtual pad without sticks through SDL and the
   Wii Remote layer, and checks each button of the match controls above.
 
-Not tested: a match, frame rate and memory use on the device.
+Not tested: the game itself (a match, its menus and sound), and frame rate and
+memory use on the device.
