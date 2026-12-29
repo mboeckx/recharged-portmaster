@@ -81,8 +81,9 @@ The first start prepares the game's shaders, which takes some minutes; they are
 kept in the port's folder for later starts.
 
 `log.txt` and `logs/recharged.log` in the port's folder say what went wrong.
-`log.txt` also has a line every 10 seconds with the frame rate, the time each
-frame takes and the memory used, swapped and available.
+`log.txt` has a line every 10 seconds with the frame rate, the time each frame
+takes and the memory used, swapped and available. `logs/recharged.log` has one
+that starts with `Frames` and says where the time of a frame goes.
 
 ## Build
 
@@ -118,8 +119,14 @@ On a PC only:
   Before, it reached 1.1 GB, more than the device has.
 - `stickless_pad_tests` plays a virtual pad without sticks through SDL and the
   Wii Remote layer, and checks each button of the match controls above.
+- Mesa's compiler for the Mali-G31 counts, mean per shader: 189 instructions
+  before and 124 now for fragments; 968 before for each vertex, and now 103 for
+  its position plus 291 for what a visible one draws. Shader pairs compared on
+  random inputs give the same values, but for rounding at a few cut-offs.
+- The Super Strike's meter and the CPU's presses, compiled apart from the game,
+  give the results in the table above for each timing.
 
-On a GKD Pixel 2, the first version started, played its intro at about a frame
-in two seconds and showed its menus, slower and slower until it stopped. The two
-memory faults above were found from that. Not tested: the version with their
-corrections on the device, and a match.
+On a GKD Pixel 2, the version before this one played a match, slowly: by eye 10
+to 15 frames a second, menus slow, the intro at about 80% of its speed. Not
+tested: this version on the device, so what it gains there is not known, and a
+Super Strike in a running match.
