@@ -1068,7 +1068,10 @@ void wgpuRenderPassEncoderEnd(WGPURenderPassEncoder handle) {
     pass->encoder->ops.push_back({std::move(pass->pass), nullptr});
 }
 void wgpuRenderPassEncoderSetPipeline(WGPURenderPassEncoder pass, WGPURenderPipeline pipeline) {
-    if (auto* command = Record(pass, PassCommand::Kind::Pipeline)) command->object = Hold<g::RenderPipeline>(pipeline);
+    auto* command = Record(pass, PassCommand::Kind::Pipeline);
+    if (!command) return;
+    command->object = Hold<g::RenderPipeline>(pipeline);
+    if (pipeline) g::RequestProgram(As<g::RenderPipeline>(pipeline)->program);
 }
 void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder pass, uint32_t index, WGPUBindGroup group, size_t count,
                                        uint32_t const* offsets) {

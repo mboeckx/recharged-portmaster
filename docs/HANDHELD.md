@@ -2,8 +2,9 @@
 
 Made for the GKD Pixel 2 (RK3326, 1 GB of memory, 640x480, no analog sticks)
 with [ZyperOS](https://github.com/tarikbc/ZyperOS). It draws with OpenGL ES 3.1
-through Mesa's Panfrost driver. **It has not yet run on a device**: see
-[What is tested](#what-is-tested).
+through Mesa's Panfrost driver. A first version ran on the device
+as far as the menus, then out of memory; the version after it has not run
+there yet: see [What is tested](#what-is-tested).
 
 ## Install
 
@@ -54,7 +55,12 @@ Recharged's menu (SELECT), page Display, or `recharged.ini`:
 All three are on. If it runs slowly, try `outlines = false` first (every
 character is drawn twice for it) and `frame_rate = 30`.
 
+The first start prepares the game's shaders, which takes some minutes; they are
+kept in the port's folder for later starts.
+
 `log.txt` and `logs/recharged.log` in the port's folder say what went wrong.
+`log.txt` also has a line every 10 seconds with the frame rate, the time each
+frame takes and the memory used, swapped and available.
 
 ## Build
 
@@ -84,8 +90,14 @@ On a PC only:
 - The same states compile with Mesa's Panfrost driver for a simulated Mali-G31
   (its drm-shim, `PAN_GPU_ID=7003`), which runs no shaders and draws nothing.
 - The AArch64 program starts, and `mscharged-gx-check` draws, under QEMU.
+- `mscharged-gx-check --stream` draws a new picture of a movie's size each
+  frame: textures stay at 17 MB over 6000 frames. Before, they reached 663 MB.
+- With empty caches, `--pipelines` peaks at 180 MB of memory on that driver.
+  Before, it reached 1.1 GB, more than the device has.
 - `stickless_pad_tests` plays a virtual pad without sticks through SDL and the
   Wii Remote layer, and checks each button of the match controls above.
 
-Not tested: the game itself (a match, its menus and sound), and frame rate and
-memory use on the device.
+On a GKD Pixel 2, the first version started, played its intro at about a frame
+in two seconds and showed its menus, slower and slower until it stopped. The two
+memory faults above were found from that. Not tested: the version with their
+corrections on the device, and a match.

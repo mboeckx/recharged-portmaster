@@ -35,6 +35,7 @@ struct StageSource {
     // 32-bit words of the immediates block, 0 without one. The uniform is
     // kImmediateName[stage].
     uint32_t immediateWords = 0;
+    std::string cacheKey; // where TranslateStage keeps it
 };
 
 // Uniform and texture unit numbers are per context, not per stage: the vertex
@@ -52,6 +53,7 @@ class BlobCache {
   public:
     void Set(CacheLoadFn load, CacheStoreFn store) noexcept;
     bool Load(const std::string& key, std::vector<uint8_t>& value);
+    bool Has(const std::string& key);
     void Store(const std::string& key, const void* value, size_t size);
 
   private:
@@ -63,5 +65,7 @@ class BlobCache {
 // Safe to call from several threads.
 bool TranslateStage(const std::string& wgsl, uint64_t wgslHash, const std::string& entryPoint, Stage stage,
                     BlobCache& cache, StageSource& out, std::string& error);
+// A stage translated before, by its cacheKey.
+bool LoadStage(BlobCache& cache, const std::string& key, StageSource& out);
 
 } // namespace mscharged::gles

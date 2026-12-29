@@ -41,6 +41,7 @@ namespace mscharged::gles {
     X(void, DeleteProgram, (GLuint)) \
     X(void, DeleteSamplers, (GLsizei, const GLuint*)) \
     X(void, DeleteShader, (GLuint)) \
+    X(void, DetachShader, (GLuint, GLuint)) \
     X(void, DeleteSync, (GLsync)) \
     X(void, DeleteTextures, (GLsizei, const GLuint*)) \
     X(void, DepthFunc, (GLenum)) \

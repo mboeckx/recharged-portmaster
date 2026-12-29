@@ -5,6 +5,7 @@
 #include <SDL2/SDL.h>
 
 #include <dlfcn.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -231,6 +232,11 @@ void Context::Stop() {
     m_window = nullptr;
 }
 
+size_t Context::Waiting() {
+    std::lock_guard lock{m_mutex};
+    return m_tasks.size();
+}
+
 void Context::Post(std::function<void()> task) {
     {
         std::lock_guard lock{m_mutex};
@@ -271,7 +277,10 @@ void Context::PostCompile(std::function<void()> task, bool urgent) {
     {
         std::lock_guard lock{m_compileMutex};
         if (urgent) m_compileTasks.push_front(std::move(task));
-        else m_compileTasks.push_back(std::move(task));
+        else {
+            m_compileTasks.push_back(std::move(task));
+            ++m_compiled;
+        }
     }
     m_compileWake.notify_one();
 }
@@ -344,6 +353,14 @@ void Context::Compile(unsigned index) {
             m_compileTasks.pop_front();
         }
         task();
+        task = nullptr;
+        // The preparation at start leaves much freed memory with the allocator.
+        std::unique_lock lock{m_compileMutex};
+        if (m_compileTasks.empty() && m_compiled >= 64) {
+            m_compiled = 0;
+            lock.unlock();
+            malloc_trim(0);
+        }
     }
     g_egl.MakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 }
@@ -382,9 +399,16 @@ Buffer::~Buffer() {
     }
 }
 
+uint64_t Texture::Bytes() const noexcept {
+    if (!info) return 0;
+    const uint64_t base = uint64_t{width} * height * std::max(1u, layers) * info->blockBytes / (info->blockSize * info->blockSize);
+    return mips > 1 ? base * 4 / 3 : base;
+}
+
 Texture::~Texture() {
     if (name) {
-        g_context.Post([name = name] {
+        g_context.Post([name = name, bytes = Bytes()] {
+            CountTexture(bytes, false);
             gl.DeleteTextures(1, &name);
             ForgetTexture(name);
         });

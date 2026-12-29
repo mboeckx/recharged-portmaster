@@ -13,6 +13,9 @@ set_target_properties(mscharged PROPERTIES OUTPUT_NAME recharged)
 target_compile_features(mscharged PRIVATE cxx_std_20)
 target_include_directories(mscharged PRIVATE src)
 target_link_libraries(mscharged PRIVATE mscharged_build_info charged_host sqlite3 charged_session_log)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    target_sources(mscharged PRIVATE src/platform/handheld/thp_fast_decode.cpp)
+endif()
 
 # Beside the program, as on PC: the renderer configurations prepared at start
 # and the overlay's fonts.

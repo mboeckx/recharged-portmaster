@@ -35,6 +35,14 @@ $ESUDO chmod +x "$GAMEDIR/recharged"
 # Fewer malloc arenas: every thread's own costs memory on a 1 GB device.
 export MALLOC_ARENA_MAX=2
 
+# The driver's compiled shaders stay with the port, also where HOME is not kept.
+export MESA_SHADER_CACHE_DIR="$GAMEDIR/cache"
+mkdir -p "$MESA_SHADER_CACHE_DIR"
+
+# A line on speed and memory in log.txt every 10 seconds.
+export RECHARGED_GLES_STATS=10
+grep -E "^(MemTotal|MemAvailable|SwapTotal|SwapFree)" /proc/meminfo
+
 # The system's own mapping stands where the firmware gives none.
 [ -n "$sdl_controllerconfig" ] && export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 

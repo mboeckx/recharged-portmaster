@@ -4,6 +4,7 @@
 #include "gl_device.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
@@ -114,8 +115,12 @@ bool Linked(GLuint program, std::string* error) {
     return ok != 0;
 }
 
-GLuint LinkProgram(const StageSource& vertex, const StageSource& fragment, uint64_t hash, std::string& error) {
+bool Binaries() {
     static const bool binaries = caps.programBinaryFormats > 0 && std::getenv("RECHARGED_GLES_NO_BINARIES") == nullptr;
+    return binaries;
+}
+
+std::string BinaryKey(uint64_t hash) {
     // A binary belongs to this driver alone.
     static const uint64_t driver = [] {
         uint64_t h = HashBytes(caps.renderer, sizeof caps.renderer);
@@ -124,36 +129,46 @@ GLuint LinkProgram(const StageSource& vertex, const StageSource& fragment, uint6
     char key[64];
     std::snprintf(key, sizeof key, "glbin1:%016llx:%016llx", static_cast<unsigned long long>(driver),
                   static_cast<unsigned long long>(hash));
+    return key;
+}
+
+GLuint LoadProgramBinary(const std::string& key) {
+    std::vector<uint8_t> blob;
+    if (!g_cache.Load(key, blob) || blob.size() <= sizeof(GLenum)) return 0;
+    GLenum format = 0;
+    std::copy_n(blob.data(), sizeof format, reinterpret_cast<uint8_t*>(&format));
     const GLuint program = gl.CreateProgram();
-    if (binaries) {
-        std::vector<uint8_t> blob;
-        if (g_cache.Load(key, blob) && blob.size() > sizeof(GLenum)) {
-            GLenum format = 0;
-            std::copy_n(blob.data(), sizeof format, reinterpret_cast<uint8_t*>(&format));
-            gl.ProgramBinary(program, format, blob.data() + sizeof format,
-                             static_cast<GLsizei>(blob.size() - sizeof format));
-            if (Linked(program, nullptr)) return program;
-            while (gl.GetError() != GL_NO_ERROR) {
-            }
-        }
-        gl.ProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+    gl.ProgramBinary(program, format, blob.data() + sizeof format, static_cast<GLsizei>(blob.size() - sizeof format));
+    if (Linked(program, nullptr)) return program;
+    while (gl.GetError() != GL_NO_ERROR) {
     }
+    gl.DeleteProgram(program);
+    return 0;
+}
+
+GLuint CompileProgram(const StageSource& vertex, const StageSource& fragment, const std::string& key,
+                      std::string& error) {
     const GLuint vs = CompileStage(GL_VERTEX_SHADER, vertex.glsl, error);
     const GLuint fs = vs ? CompileStage(GL_FRAGMENT_SHADER, fragment.glsl, error) : 0;
-    bool ok = vs != 0 && fs != 0;
-    if (ok) {
+    GLuint program = 0;
+    if (vs && fs) {
+        program = gl.CreateProgram();
+        if (Binaries()) gl.ProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
         gl.AttachShader(program, vs);
         gl.AttachShader(program, fs);
         gl.LinkProgram(program);
-        ok = Linked(program, &error);
+        const bool ok = Linked(program, &error);
+        // An attached shader lives as long as its program.
+        gl.DetachShader(program, vs);
+        gl.DetachShader(program, fs);
+        if (!ok) {
+            gl.DeleteProgram(program);
+            program = 0;
+        }
     }
     if (vs) gl.DeleteShader(vs);
     if (fs) gl.DeleteShader(fs);
-    if (!ok) {
-        gl.DeleteProgram(program);
-        return 0;
-    }
-    if (binaries) {
+    if (program && Binaries()) {
         GLint length = 0;
         gl.GetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
         if (length > 0) {
@@ -168,6 +183,13 @@ GLuint LinkProgram(const StageSource& vertex, const StageSource& fragment, uint6
     return program;
 }
 
+void UseName(Program& program, GLuint name) {
+    program.name = name;
+    program.clipFix = gl.GetUniformLocation(name, "clip_fix");
+    program.immediates[0] = gl.GetUniformLocation(name, "imm_vs.words[0]");
+    program.immediates[1] = gl.GetUniformLocation(name, "imm_fs.words[0]");
+}
+
 std::mutex g_programsMutex;
 std::unordered_map<uint64_t, std::weak_ptr<Program>> g_programs;
 
@@ -180,29 +202,72 @@ std::shared_ptr<Program> GetProgram(const StageSource& vertex, const StageSource
             if (auto program = it->second.lock()) return program;
         }
     }
-    const GLuint name = LinkProgram(vertex, fragment, hash, error);
-    if (!name) return nullptr;
     auto program = std::make_shared<Program>();
-    program->name = name;
+    program->binaryKey = BinaryKey(hash);
+    program->vertexKey = vertex.cacheKey;
+    program->fragmentKey = fragment.cacheKey;
     program->ubos = fragment.ubos;
     program->ubos.insert(program->ubos.end(), vertex.ubos.begin(), vertex.ubos.end());
     program->textures = fragment.textures;
     program->textures.insert(program->textures.end(), vertex.textures.begin(), vertex.textures.end());
-    program->clipFix = gl.GetUniformLocation(name, "clip_fix");
-    program->immediates[0] = gl.GetUniformLocation(name, "imm_vs.words[0]");
-    program->immediates[1] = gl.GetUniformLocation(name, "imm_fs.words[0]");
     program->immediateWords[0] = std::min(vertex.immediateWords, 32u);
     program->immediateWords[1] = std::min(fragment.immediateWords, 32u);
-    gl.Flush(); // the GL thread may use it from here on
+    if (!Binaries() || !g_cache.Has(program->binaryKey)) {
+        const GLuint name = CompileProgram(vertex, fragment, program->binaryKey, error);
+        if (!name) return nullptr;
+        if (Binaries() && g_cache.Has(program->binaryKey)) {
+            gl.DeleteProgram(name); // a draw makes it again, from the binary
+            gl.Flush();
+        } else {
+            UseName(*program, name);
+            gl.Flush(); // the GL thread may use it from here on
+            program->requested = true;
+            program->ready = true;
+        }
+    }
     std::lock_guard lock{g_programsMutex};
     g_programs[hash] = program;
     return program;
 }
 
 // WebGPU allows a pipeline without a fragment stage (depth only); ES does not.
-const StageSource kNoFragment{"#version 310 es\nprecision highp float;\nvoid main()\n{\n}\n", {}, {}, 0};
+const StageSource kNoFragment{"#version 310 es\nprecision highp float;\nvoid main()\n{\n}\n", {}, {}, 0, {}};
 
 } // namespace
+
+bool EnsureProgram(Program& program) {
+    std::lock_guard lock{program.loading};
+    if (program.ready.load(std::memory_order_relaxed)) return true;
+    if (program.failed) return false;
+    const auto begun = std::chrono::steady_clock::now();
+    GLuint name = LoadProgramBinary(program.binaryKey);
+    std::string error;
+    if (!name) {
+        // An updated driver may refuse its predecessor's binary.
+        StageSource vertex, fragment = kNoFragment;
+        if (LoadStage(g_cache, program.vertexKey, vertex) &&
+            (program.fragmentKey.empty() || LoadStage(g_cache, program.fragmentKey, fragment))) {
+            name = CompileProgram(vertex, fragment, program.binaryKey, error);
+        } else {
+            error = "its cache entry is gone";
+        }
+    }
+    if (!name) {
+        std::fprintf(stderr, "[gles] a program cannot be loaded: %s\n", error.c_str());
+        program.failed = true;
+        return false;
+    }
+    UseName(program, name);
+    gl.Flush(); // for the GL thread, where a shader thread loaded it
+    program.ready.store(true, std::memory_order_release);
+    CountProgram(std::chrono::steady_clock::now() - begun);
+    return true;
+}
+
+void RequestProgram(const std::shared_ptr<Program>& program) {
+    if (program->requested.exchange(true, std::memory_order_relaxed)) return;
+    g_context.PostCompile([program] { EnsureProgram(*program); }, true);
+}
 
 Program::~Program() {
     if (name) {

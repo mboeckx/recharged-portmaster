@@ -5,6 +5,7 @@
 #include <SDL2/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -55,7 +56,33 @@ struct Statistics {
     uint64_t uploaded = 0;
     std::chrono::nanoseconds busy{}, swap{};
     std::chrono::steady_clock::time_point start;
+    std::chrono::seconds period{10};
 } g_stats;
+
+// Over the whole run.
+struct Totals {
+    std::atomic<uint32_t> programs{0};
+    std::atomic<int64_t> loading{0}; // ns, on all threads
+    std::chrono::nanoseconds waited{}; // the GL thread's part
+    int64_t textures = 0, textureBytes = 0;
+} g_totals;
+
+// Kilobytes from a file of /proc, whose lines read "Name:   123 kB"; 0 without.
+long ProcKilobytes(const char* path, const char* name) {
+    std::FILE* file = std::fopen(path, "r");
+    if (!file) return 0;
+    char line[160];
+    long value = 0;
+    const size_t length = std::strlen(name);
+    while (std::fgets(line, sizeof line, file)) {
+        if (std::strncmp(line, name, length) == 0 && line[length] == ':') {
+            value = std::strtol(line + length + 1, nullptr, 10);
+            break;
+        }
+    }
+    std::fclose(file);
+    return value;
+}
 
 void Toggle(int& state, GLenum capability, bool on) {
     if (state == static_cast<int>(on)) return;
@@ -389,6 +416,12 @@ void RunPass(const RenderPass& pass) {
     const auto prepare = [&] {
         if (!pipeline) return false;
         auto& program = *pipeline->program;
+        if (!program.ready.load(std::memory_order_acquire)) {
+            const auto begun = std::chrono::steady_clock::now();
+            const bool ok = EnsureProgram(program);
+            g_totals.waited += std::chrono::steady_clock::now() - begun;
+            if (!ok) return false;
+        }
         if (applied != pipeline) {
             if (!applied || applied->program != pipeline->program) dirty = 0xf;
             if (!applied || !applied->attributes.empty() || !pipeline->attributes.empty()) attributesDirty = true;
@@ -599,7 +632,9 @@ void InitializeState() {
     if (caps.clipControl) gl.ClipControl(GL_LOWER_LEFT_EXT, GL_ZERO_TO_ONE_EXT);
     const char* statistics = std::getenv("RECHARGED_GLES_STATS");
     g_stats = {};
-    g_stats.on = statistics && *statistics && *statistics != '0';
+    // Its value: every how many seconds.
+    g_stats.period = std::chrono::seconds{statistics ? std::atoi(statistics) : 0};
+    g_stats.on = g_stats.period.count() > 0;
     g_stats.start = std::chrono::steady_clock::now();
 }
 
@@ -717,7 +752,18 @@ void Buffer::Write(uint64_t offset, const void* data, uint64_t bytes) {
     gl.BufferSubData(target, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(bytes), data);
 }
 
+void CountProgram(std::chrono::nanoseconds loading) {
+    ++g_totals.programs;
+    g_totals.loading += loading.count();
+}
+
+void CountTexture(uint64_t bytes, bool made) {
+    g_totals.textures += made ? 1 : -1;
+    g_totals.textureBytes += made ? static_cast<int64_t>(bytes) : -static_cast<int64_t>(bytes);
+}
+
 void CreateTextureStorage(Texture& texture) {
+    CountTexture(texture.Bytes(), true);
     gl.GenTextures(1, &texture.name);
     BindTextureForEdit(texture.target, texture.name);
     if (texture.target == GL_TEXTURE_2D) {
@@ -800,13 +846,25 @@ void Present() {
     if (!g_stats.on) return;
     const auto now = std::chrono::steady_clock::now();
     g_stats.swap += now - start;
-    if (++g_stats.frames < 120) return;
-    const auto ms = [](std::chrono::nanoseconds time) { return static_cast<double>(time.count()) / 1e6 / 120; };
-    std::fprintf(stderr, "[gles] %.1f fps; per frame: %.1f ms commands, %.1f ms swap, %u draws, %u passes, %u copies, %.0f KB\n",
-                 1000.0 / ms(now - g_stats.start), ms(g_stats.busy), ms(g_stats.swap), g_stats.draws / 120,
-                 g_stats.passes / 120, g_stats.copies / 120, static_cast<double>(g_stats.uploaded) / 1024 / 120);
+    const uint32_t frames = ++g_stats.frames;
+    if (now - g_stats.start < g_stats.period) return;
+    const auto ms = [&](std::chrono::nanoseconds time) { return static_cast<double>(time.count()) / 1e6 / frames; };
+    std::fprintf(stderr,
+                 "[gles] %.1f fps; per frame: %.1f ms commands, %.1f ms swap, %u draws, %u passes, %u copies, %.0f KB; "
+                 "%u programs loaded in %.0f ms, %.0f ms waited for, %lld textures of %lld MB, %zu tasks waiting; "
+                 "memory: %ld MB used, %ld MB swapped, %ld MB available\n",
+                 1000.0 / ms(now - g_stats.start), ms(g_stats.busy), ms(g_stats.swap), g_stats.draws / frames,
+                 g_stats.passes / frames, g_stats.copies / frames, static_cast<double>(g_stats.uploaded) / 1024 / frames,
+                 g_totals.programs.load(), static_cast<double>(g_totals.loading.load()) / 1e6,
+                 static_cast<double>(g_totals.waited.count()) / 1e6,
+                 static_cast<long long>(g_totals.textures), static_cast<long long>(g_totals.textureBytes >> 20),
+                 g_context.Waiting(), ProcKilobytes("/proc/self/status", "VmRSS") / 1024,
+                 ProcKilobytes("/proc/self/status", "VmSwap") / 1024,
+                 ProcKilobytes("/proc/meminfo", "MemAvailable") / 1024);
+    const auto period = g_stats.period;
     g_stats = {};
     g_stats.on = true;
+    g_stats.period = period;
     g_stats.start = now;
 }
 

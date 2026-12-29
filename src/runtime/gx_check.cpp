@@ -2,6 +2,8 @@
 #include "mscharged/build_version.h"
 #include "platform/path.h"
 #include "platform/graphics_backend.h"
+#include <vector>
+#include <cstring>
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/gfx.h>
@@ -240,7 +242,7 @@ int main(int argc, char** argv)
     {
         unsigned frames = 180;
         std::string backend = "auto";
-        bool pipelines = false, cel = false, simple = false, interactive = false, resize = false, optimized_device = false;
+        bool pipelines = false, stream = false, cel = false, simple = false, interactive = false, resize = false, optimized_device = false;
         for (int i = 1; i < argc; ++i)
         {
             const std::string arg = argv[i];
@@ -249,6 +251,7 @@ int main(int argc, char** argv)
 #if defined(MSCHARGED_GLES)
             else if (arg == "--pipelines") pipelines = true;
             else if (arg == "--cel") cel = true;
+            else if (arg == "--stream") stream = true;
             else if (arg == "--cel-simple") cel = simple = true;
 #endif
             else if (arg == "--optimized-device") optimized_device = true;
@@ -356,7 +359,27 @@ int main(int argc, char** argv)
                 throw std::runtime_error("Timed out waiting for the native GX diagnostic frames");
             if (!aurora_begin_frame()) { SDL_Delay(1); continue; }
 #if defined(MSCHARGED_GLES)
-            if (cel) DrawCel(stripes, GXNtsc480IntDf.fbWidth, GXNtsc480IntDf.efbHeight, 0.0f);
+            // --stream: a new picture of a movie's size each frame, for the
+            // memory and time a long run takes.
+            if (stream)
+            {
+                static std::vector<std::uint8_t> picture(640 * 448);
+                // Brighter to the right, a dark disc in it; in tiles of 8x4.
+                if (rendered == 0)
+                    for (int y = 0; y < 448; ++y)
+                        for (int x = 0; x < 640; ++x)
+                        {
+                            const bool disc = (x - 200) * (x - 200) + (y - 150) * (y - 150) < 100 * 100;
+                            picture[std::size_t(y / 4 * 80 + x / 8) * 32 + (y % 4) * 8 + x % 8] = std::uint8_t(disc ? 0 : 55 + x * 200 / 640);
+                        }
+                std::memcpy(picture.data(), &rendered, sizeof rendered);
+                GXTexObj movie{};
+                GXInitTexObj(&movie, picture.data(), 640, 448, GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+                GXInitTexObjLOD(&movie, GX_NEAR, GX_NEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+                GXInvalidateTexAll();
+                Draw(movie, GXNtsc480IntDf.fbWidth, GXNtsc480IntDf.efbHeight);
+            }
+            else if (cel) DrawCel(stripes, GXNtsc480IntDf.fbWidth, GXNtsc480IntDf.efbHeight, 0.0f);
             else
 #endif
             Draw(texture, GXNtsc480IntDf.fbWidth, GXNtsc480IntDf.efbHeight);

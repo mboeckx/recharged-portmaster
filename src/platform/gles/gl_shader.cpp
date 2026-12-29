@@ -206,6 +206,11 @@ bool BlobCache::Load(const std::string& key, std::vector<uint8_t>& value) {
     return m_load(key.data(), key.size(), value.data(), size) == size;
 }
 
+bool BlobCache::Has(const std::string& key) {
+    std::lock_guard lock{m_mutex};
+    return m_load && m_load(key.data(), key.size(), nullptr, 0) != 0;
+}
+
 void BlobCache::Store(const std::string& key, const void* value, size_t size) {
     std::lock_guard lock{m_mutex};
     if (m_store) m_store(key.data(), key.size(), value, size);
@@ -217,12 +222,19 @@ bool TranslateStage(const std::string& wgsl, uint64_t wgslHash, const std::strin
     std::snprintf(prefix, sizeof prefix, "essl%u:%016llx:%d:", kCacheRevision,
                   static_cast<unsigned long long>(wgslHash), static_cast<int>(stage));
     const std::string key = prefix + entryPoint;
-    std::vector<uint8_t> blob;
-    if (cache.Load(key, blob) && Deserialize(blob, out)) return true;
+    if (LoadStage(cache, key, out)) return true;
     out = {};
     if (!Translate(wgsl, entryPoint, stage, out, error)) return false;
-    blob = Serialize(out);
+    const auto blob = Serialize(out);
     cache.Store(key, blob.data(), blob.size());
+    out.cacheKey = key;
+    return true;
+}
+
+bool LoadStage(BlobCache& cache, const std::string& key, StageSource& out) {
+    std::vector<uint8_t> blob;
+    if (!cache.Load(key, blob) || !Deserialize(blob, out)) return false;
+    out.cacheKey = key;
     return true;
 }
 

@@ -23,6 +23,7 @@
 #include <webgpu/webgpu.h>
 
 #include <array>
+#include <chrono>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -123,6 +124,7 @@ class Context {
     SDL_Window* Window() const noexcept { return m_window; }
 
     void Post(std::function<void()> task);
+    size_t Waiting(); // tasks posted and not yet begun
     // Runs `done` on the GL thread once the GPU has finished all posted work.
     void PostFence(std::function<void()> done);
     void Wait(); // until everything posted so far has run
@@ -154,6 +156,7 @@ class Context {
     std::condition_variable m_compileWake;
     std::deque<std::function<void()>> m_compileTasks;
     bool m_compileStop = false;
+    unsigned m_compiled = 0; // in the background, since memory was last given back
 };
 
 extern Context& g_context; // never destroyed: its threads wait on it until the process ends
@@ -229,6 +232,7 @@ struct Texture : RefCounted<Texture> {
     GLuint name = 0;
     GLint baseMip = 0, maxMip = 1000;
     std::array<GLint, 4> swizzle{GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA};
+    uint64_t Bytes() const noexcept; // about: the driver adds its own
     ~Texture();
 };
 
@@ -276,8 +280,17 @@ struct PipelineLayout : RefCounted<PipelineLayout> {
 };
 
 // A linked program, shared by the pipelines with the same shader text.
+// The driver keeps each linked program's intermediate code, 1.5 MB and more on
+// Mesa: the game's 650 would fill a handheld's memory. A program is therefore
+// compiled once, kept as its binary in the cache, and made anew from that by
+// the first draw that uses it.
 struct Program {
-    GLuint name = 0;
+    GLuint name = 0; // 0: in the cache only
+    std::string binaryKey, vertexKey, fragmentKey;
+    std::mutex loading;                 // held while it is loaded
+    std::atomic<bool> ready{false};     // `name` and the locations are set
+    std::atomic<bool> requested{false};
+    bool failed = false;                // under `loading`
     std::vector<UboBinding> ubos;
     std::vector<TextureBinding> textures;
     GLint clipFix = -1;
@@ -290,6 +303,12 @@ struct Program {
     float flip = 0.0f;
     ~Program();
 };
+
+// Loads the program unless it is ready; any thread with a context.
+bool EnsureProgram(Program& program);
+// A frame being recorded will draw with it: a shader thread loads it meanwhile.
+void RequestProgram(const std::shared_ptr<Program>& program);
+void CountProgram(std::chrono::nanoseconds loading);
 
 struct RenderPipeline : RefCounted<RenderPipeline> {
     Ref<PipelineLayout> layout;
@@ -402,6 +421,7 @@ void UploadTexture(Texture& texture, uint32_t mip, const WGPUOrigin3D& origin, c
                    const uint8_t* data, uint32_t bytesPerRow, uint32_t rowsPerImage);
 void CreateTextureStorage(Texture& texture);
 void ForgetTexture(GLuint name);
+void CountTexture(uint64_t bytes, bool made);
 void ForgetProgram(GLuint name);
 void ForgetSampler(GLuint name);
 void ForgetBuffer(GLuint name);
