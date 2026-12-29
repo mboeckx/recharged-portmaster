@@ -1,0 +1,728 @@
+From: mscharged-port
+Subject: Super Strikes in place of Mega Strikes
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Port tweak "Super Strikes": the captain's meter gets the two green zones of
+Super Mario Strikers and the captain shoots the ball at the end of it, for two
+goals if both were hit (include/mscharged_super_strike.h). Off in Strikers 101
+and online matches.
+
+diff --git a/include/Game/Render/ShootToScoreMeter.h b/include/Game/Render/ShootToScoreMeter.h
+index cb40d992..32c4cde2 100644
+--- a/include/Game/Render/ShootToScoreMeter.h
++++ b/include/Game/Render/ShootToScoreMeter.h
+@@ -62,6 +62,13 @@ public:
+     /* 0x5C */ float m_fSegment5Angle;
+     /* 0x60 */ float m_fSegment5Width;
+ 
++#if defined(MSCHARGED_TWEAKS)
++    // Port tweak "Super Strikes": the meter shows their two green zones
++    // instead of the Mega Strike's shots; the first's centre and width.
++    static void SetSuperStrike(bool enabled, float centre, float width);
++    void DrawSuperStrikeZones(const nlMatrix4& meterMatrix, float scale);
++#endif
++
+     static ShootToScoreMeter instance;
+     static float MeterWidth;
+ }; // size: 0x64
+diff --git a/include/mscharged_super_strike.h b/include/mscharged_super_strike.h
+new file mode 100644
+index 00000000..c911adfe
+--- /dev/null
++++ b/include/mscharged_super_strike.h
+@@ -0,0 +1,43 @@
++#pragma once
++
++// Port tweak "Super Strikes" (Super Mario Strikers' captain shot in place of
++// the Mega Strike), src/Game/AI/FielderActions.cpp.
++//
++// The captain's fully charged shot opens the Mega Strike's meter with that
++// game's rules: the needle runs up to a green zone and back to a second one.
++//   both presses in the green   a Super Strike: nothing stops it, two goals
++//   only the second in the green the goalie misses it, one goal
++//   the second close to it      the goalie may save it
++//   anything else               the goalie saves it
++// Then the captain shoots the ball: no volley of balls and no goalie's turn.
++
++class cBall;
++class cFielder;
++
++enum eSuperStrikeResult
++{
++    SUPER_STRIKE_NONE = 0, // no Super Strike: any other shot
++    SUPER_STRIKE_SAVED,
++    SUPER_STRIKE_CLOSE,
++    SUPER_STRIKE_SCORE,
++    SUPER_STRIKE_PERFECT,
++};
++
++// Whether this match has them. Strikers 101 keeps the Mega Strike it teaches,
++// and online matches keep the rules both players' games have.
++bool SuperStrikesPlayed();
++
++// The meter's first green zone, in the needle's 0 to 1.
++float SuperStrikeFirstCentre();
++float SuperStrikeFirstWidth(cFielder* pFielder);
++
++// The strike's result once both presses are made, and the shot it becomes.
++void BeginSuperStrikeShot(cFielder* pFielder);
++// The result of the shot `pFielder` releases now; another shot has none.
++eSuperStrikeResult TakeSuperStrikeResult(cFielder* pFielder);
++// After the ball left: a perfect one passes through everybody on its way.
++void SuperStrikeReleased(cFielder* pFielder, eSuperStrikeResult result);
++// Every step: the ball is an ordinary one again once its flight is over.
++void UpdateSuperStrikeBall(cBall* pBall);
++// What a goal of side `nSide` counts, and its shooter's statistics.
++int TakeSuperStrikeGoals(int nSide);
+diff --git a/include/mscharged_tweaks.h b/include/mscharged_tweaks.h
+index 559d5967..fa09c761 100644
+--- a/include/mscharged_tweaks.h
++++ b/include/mscharged_tweaks.h
+@@ -33,6 +33,7 @@ enum
+     MSCHARGED_TWEAK_MATCH_POINT = 14,
+     MSCHARGED_TWEAK_OVERRIDE_RETAIL_MENUS = 15,
+     MSCHARGED_TWEAK_STATS_FIRST = 16,
++    MSCHARGED_TWEAK_SUPER_STRIKES = 17,
+ };
+ 
+ bool mscharged_tweak_enabled(int tweak);
+diff --git a/src/Game/AI/DesireMegaStrike.cpp b/src/Game/AI/DesireMegaStrike.cpp
+index 3433b861..c182fb0d 100644
+--- a/src/Game/AI/DesireMegaStrike.cpp
++++ b/src/Game/AI/DesireMegaStrike.cpp
+@@ -15,6 +15,9 @@
+ #include "NL/globalpad.h"
+ #include "Game/NetworkInput.h"
+ #include <stdlib.h>
++#if defined(MSCHARGED_TWEAKS)
++#include "mscharged_super_strike.h"
++#endif
+ 
+ #include "Game/SharedStaticStorage.h"
+ #if defined(MSCHARGED_NATIVE)
+@@ -133,6 +136,15 @@ bool DesireMegaStrike::Initialize(void* context)
+             mfAccuracyScore = -0.01f - nlRandomf(fAccuracyRange);
+         }
+ 
++#if defined(MSCHARGED_TWEAKS)
++        // Port tweak "Super Strikes": the CPU tries for the first green zone
++        // (2 goals) the more often the better it plays, and hits the second
++        // as often as the green of a Mega Strike's smallest volley.
++        if (SuperStrikesPlayed())
++        {
++            mnRequestedBalls = nlRandomf(1.0f) < InterpolateClamped(0.1f, 0.6f, Difficult(TeamOf(m_pFielder))) ? 2 : 1;
++        }
++#endif
+         mfPrevMeterPosition = 0.0f;
+         nlPrintf(
+             "\nMegaStrike AI requested %d balls with accuracy score = %.2f.\n\n",
+@@ -212,8 +224,18 @@ void DesireMegaStrike::Update(
+             nParam = 1;
+             bButtonPressed = UpdateAIButtonPress(update, fDeltaT);
+         }
++#if defined(MSCHARGED_TWEAKS)
++        // Port tweak "Super Strikes": its shot ends this desire in here.
++        cFielder* pFielder = m_pFielder;
++        pFielder->UpdateMegaStrikeMeter(fDeltaT, bButtonPressed, nParam);
++        if (SuperStrikesPlayed() && pFielder->m_eActionState == ACTION_REGULAR_SHOT)
++        {
++            return;
++        }
++#else
+         m_pFielder->UpdateMegaStrikeMeter(
+             fDeltaT, bButtonPressed, nParam);
++#endif
+         HandlePlayerPowerupInput(m_pFielder);
+     }
+     else if (m_pFielder->m_eActionState == ACTION_MEGA_STRIKE)
+@@ -257,6 +279,23 @@ bool DesireMegaStrike::UpdateAIButtonPress(
+     {
+     case MEGA_PRESS_SHOT_COUNT:
+     {
++#if defined(MSCHARGED_TWEAKS)
++        if (SuperStrikesPlayed())
++        {
++            // Just before the first zone, or in its middle.
++            float fTarget = SuperStrikeFirstCentre();
++            if (mnRequestedBalls < 2)
++            {
++                fTarget -= SuperStrikeFirstWidth(m_pFielder);
++            }
++            if (m_pFielder->m_bMegaStrikeSecondPhase || m_pFielder->GetMegaStrikeMeterPosition() >= fTarget)
++            {
++                bButtonPressed = !m_pFielder->m_bMegaStrikeSecondPhase;
++                mnPressStage = nlRandomf(1.0f) < 0.5f ? MEGA_PRESS_ACCURACY_RISING : MEGA_PRESS_ACCURACY_FALLING;
++            }
++            break;
++        }
++#endif
+         bool bAtRequestedValue = false;
+         if (Difficult(m_pFielder->m_pTeam) < 0.25f
+             && (float)mnRequestedBalls
+diff --git a/src/Game/AI/Fielder.cpp b/src/Game/AI/Fielder.cpp
+index 6f34c837..239e063f 100644
+--- a/src/Game/AI/Fielder.cpp
++++ b/src/Game/AI/Fielder.cpp
+@@ -1,6 +1,7 @@
+ #include "Game/AI/FielderDesireTypes.h"
+ #if defined(MSCHARGED_TWEAKS)
+ #include "mscharged_sim_profile.h"
++#include "mscharged_super_strike.h"
+ #endif
+ #include "Game/AI/DesireUpdate.h"
+ #include "NL/nlDLListContainer.inl"
+@@ -3610,13 +3611,35 @@ void cFielder::DoFindBestShotTarget(nlVector3& v3PositionOut, float& fShotSpeed,
+     }
+ }
+ 
++#if defined(MSCHARGED_TWEAKS)
++// Port tweak "Super Strikes": the shot CalcRegularShot aimed goes harder and
++// exactly at its target, and the goalie misses or saves it as the meter said.
++static void CalcSuperStrikeShot(
++    cFielder* pFielder, eSuperStrikeResult result, nlVector3& v3Velocity, nlVector3& v3Target)
++{
++    const float fSuperStrikeSpeed = 1.25f;
++    float fShotSpeed;
++    pFielder->DoFindBestShotTarget(v3Target, fShotSpeed, BALL_STATE_SHOT);
++    float fTime = GetShotTargetDistance(g_pBall->m_v3Position, v3Target) / (fSuperStrikeSpeed * fShotSpeed);
++    g_pBall->ShootAtFast(v3Velocity, v3Target, fTime);
++    pFielder->m_pTeam->GetOtherTeam()->GetGoalie()->mbShouldMiss = result >= SUPER_STRIKE_SCORE;
++}
++#endif
++
+ void cFielder::DoRegularShooting(bool bParam)
+ {
+     nlVector3 v3BallVelocity;
+     nlVector3 v3Target;
+     int nBallState = BALL_STATE_SHOT;
+     bool bHideBall = false;
+-
++#if defined(MSCHARGED_TWEAKS)
++    eSuperStrikeResult superStrike = TakeSuperStrikeResult(this);
++    if (superStrike != SUPER_STRIKE_NONE)
++    {
++        // Port tweak "Super Strikes": never a chip or a Skillshot.
++    }
++    else
++#endif
+     if (m_pShotMeter->m_eShotMeterState == SHOT_METER_STS_RELEASED)
+     {
+         nBallState = BALL_STATE_SKILLSHOT;
+@@ -3638,7 +3661,20 @@ void cFielder::DoRegularShooting(bool bParam)
+     float fCharge = Interpolate(gShotChargeMin, gShotChargeMax,
+         InterpolateRangeClamped(0.0f, 1.0f, 0.5f, 1.0f, GetPowerRating(m_pTweaks)));
+     SetBallCharge(g_pBall, fCharge + GetBallChargeValue(g_pBall, 0));
++#if defined(MSCHARGED_TWEAKS)
++    // Port tweak "Super Strikes": a full charge, whatever the captain's power.
++    if (superStrike != SUPER_STRIKE_NONE)
++    {
++        SetBallCharge(g_pBall, 4.0f);
++    }
++#endif
+     CalcRegularShot(v3BallVelocity, v3Target, nBallState);
++#if defined(MSCHARGED_TWEAKS)
++    if (superStrike != SUPER_STRIKE_NONE)
++    {
++        CalcSuperStrikeShot(this, superStrike, v3BallVelocity, v3Target);
++    }
++#endif
+ 
+     if (nBallState == BALL_STATE_SKILLSHOT)
+     {
+@@ -3721,12 +3757,21 @@ void cFielder::DoRegularShooting(bool bParam)
+         {
+             v3AngVel.z *= -1.0f;
+         }
++#if defined(MSCHARGED_TWEAKS)
++        if (superStrike != SUPER_STRIKE_NONE)
++        {
++            v3AngVel.y = 0.0f; // a straight one
++        }
++#endif
+         RotateVectorZAxis(v3AngVel, v3AngVel, m_DetChar.m_aActualFacingDirection);
+         if (m_eActionState == ACTION_ONETIMER)
+         {
+             nlVec3Scale(v3AngVel, 0.4f);
+         }
+ 
++#if defined(MSCHARGED_TWEAKS)
++        if (superStrike == SUPER_STRIKE_NONE)
++#endif
+         if ((g_pBall->m_uGoalType == GOAL_REGULAR || g_pBall->m_uGoalType == GOAL_SKILLSHOT)
+             && m_pTweaks->fShooting > 0.25f)
+         {
+@@ -3763,6 +3808,9 @@ void cFielder::DoRegularShooting(bool bParam)
+ 
+     g_pBall->Shoot(this, v3BallVelocity, v3AngVel, spinType, nBallState, bParam);
+     SetNoPickUpTime(0.2f);
++#if defined(MSCHARGED_TWEAKS)
++    SuperStrikeReleased(this, superStrike);
++#endif
+     if (nBallState == BALL_STATE_SKILLSHOT && m_DetChar.m_eCharacterClass == BOO)
+     {
+         InitActionBooSkillshot();
+diff --git a/src/Game/AI/FielderActions.cpp b/src/Game/AI/FielderActions.cpp
+index 4a102ab8..9e5f5808 100644
+--- a/src/Game/AI/FielderActions.cpp
++++ b/src/Game/AI/FielderActions.cpp
+@@ -1,6 +1,9 @@
+ #include "NL/nlDLListContainer.inl"
+ #if defined(MSCHARGED_TWEAKS)
+ #include "mscharged_sim_profile.h"
++#include "mscharged_super_strike.h"
++#include "Game/DB/GameProgress.h"
++#include "mscharged_tweaks.h"
+ #endif
+ #include "Game/FE/Overlay/OverlayHandlerMegaStrikeMeter.h"
+ #include "Game/Player.h"
+@@ -2975,6 +2978,186 @@ void cFielder::ActionMegaStrike(float)
+ {
+ }
+ 
++#if defined(MSCHARGED_TWEAKS)
++// Port tweak "Super Strikes" (mscharged_super_strike.h).
++static const float sSuperStrikeFirstCentre = 0.82f;  // the first green zone
++static const float sSuperStrikeFirstWidth = 0.12f;   // 160 ms of the needle's way
++static const float sSuperStrikeSecondWidth = 0.22f;  // around the meter's own green position
++static const float sSuperStrikeReturnTime = 0.9f;    // the needle's way back from the top
++static const float sSuperStrikeSecondLimit = 0.6f;   // above it a second press does not count yet
++static const float sSuperStrikeSpeed = 1.25f;        // times the captain's fastest shot
++static const float sSuperStrikeFlightTime = 2.0f;
++static const float sSuperStrikeCloseChance = 0.6f;   // that a close one goes in, at its best
++static const float sSuperStrikeShotTime = 2.0f;      // at most, from the result to the kick
++
++// The shot a strike becomes, until the captain kicks it.
++static cFielder* sSuperStrikeShooter;
++static eSuperStrikeResult sSuperStrikeResult;
++static float sSuperStrikeResultTime;
++// The ball of a strike in flight.
++static cFielder* sSuperStrikeBallShooter;
++static eSuperStrikeResult sSuperStrikeBallResult;
++static float sSuperStrikeBallTime;
++
++bool SuperStrikesPlayed()
++{
++    GameInfoManager* pInfo = GameInfoManager::Instance();
++    return mscharged_tweak_enabled(MSCHARGED_TWEAK_SUPER_STRIKES) && !pInfo->mIsInStrikers101Mode && !pInfo->IsOnline()
++        && !(pInfo->IsInChallengeMode() && g_pStrikerChallenge->mCurrentChallenge < STRIKER_CHALLENGE_MARIO);
++}
++
++// The captains' own green zones in Super Mario Strikers; the captains it did
++// not have get the average one.
++static float SuperStrikeWidthScale(cFielder* pFielder)
++{
++    switch (pFielder->m_DetChar.m_eCharacterClass)
++    {
++    case DONKEYKONG:
++    case WARIO:
++        return 1.1f;
++    case WALUIGI:
++    case YOSHI:
++        return 0.92f;
++    case DAISY:
++    case PEACH:
++        return 0.84f;
++    default:
++        return 1.0f;
++    }
++}
++
++float SuperStrikeFirstCentre()
++{
++    return sSuperStrikeFirstCentre;
++}
++
++float SuperStrikeFirstWidth(cFielder* pFielder)
++{
++    return sSuperStrikeFirstWidth * SuperStrikeWidthScale(pFielder);
++}
++
++// The second zone: the closer the first press was, the wider.
++static float SuperStrikeSecondWidth(cFielder* pFielder)
++{
++    float fMiss = fabsf(pFielder->m_fMegaStrikeFirstPressPosition - sSuperStrikeFirstCentre);
++    float fHalfWidth = 0.5f * SuperStrikeFirstWidth(pFielder);
++    float fCloseness = InterpolateRangeClamped(1.0f, 0.75f, 0.0f, 2.0f * fHalfWidth, fMiss);
++    return sSuperStrikeSecondWidth * SuperStrikeWidthScale(pFielder) * fCloseness;
++}
++
++void BeginSuperStrikeShot(cFielder* pFielder)
++{
++    float fAccuracy = pFielder->m_fMegaStrikeAccuracy;
++    eSuperStrikeResult result = SUPER_STRIKE_SAVED;
++    if (pFielder->m_fMegaStrikeSecondPressPosition <= 0.0f)
++    {
++        // No second press: the needle ran out.
++    }
++    else if (fAccuracy >= 0.0f)
++    {
++        result = pFielder->m_fMegaStrikeNumBalls >= 2.0f ? SUPER_STRIKE_PERFECT : SUPER_STRIKE_SCORE;
++    }
++    else if (fAccuracy > -1.0f)
++    {
++        // Beside the zone (accuracy 0) the best chance, at twice its width none.
++        result = nlRandomf(1.0f) < sSuperStrikeCloseChance * (1.0f + fAccuracy) ? SUPER_STRIKE_SCORE : SUPER_STRIKE_CLOSE;
++    }
++
++    sSuperStrikeShooter = pFielder;
++    sSuperStrikeResult = result;
++    sSuperStrikeResultTime = GetFixedUpdateTask()->mSimulationTime;
++    StatsTracker::Instance()->TrackStat(
++        STATS_MEGASTRIKE_ATTEMPTS, pFielder->m_pTeam->m_nSide, pFielder->m_DetPlayer.m_ID, 1, 0, 0, 0);
++
++    // The strike's desire ends with this one, which closes the meter and
++    // starts the clock again (DesireMegaStrike::Cleanup).
++    pFielder->InitActionShot(false, false);
++}
++
++eSuperStrikeResult TakeSuperStrikeResult(cFielder* pFielder)
++{
++    eSuperStrikeResult result = SUPER_STRIKE_NONE;
++    if (sSuperStrikeShooter == pFielder)
++    {
++        float fAge = GetFixedUpdateTask()->mSimulationTime - sSuperStrikeResultTime;
++        if (fAge >= 0.0f && fAge < sSuperStrikeShotTime)
++        {
++            result = sSuperStrikeResult;
++        }
++    }
++    sSuperStrikeShooter = 0;
++    sSuperStrikeResult = SUPER_STRIKE_NONE;
++    return result;
++}
++
++void SuperStrikeReleased(cFielder* pFielder, eSuperStrikeResult result)
++{
++    if (sSuperStrikeBallResult == SUPER_STRIKE_PERFECT)
++    {
++        g_pBall->m_pPhysicsBall->mbCanCollidePlayer = true;
++        g_pBall->m_pPhysicsBall->mbCanCollideGoalie = true;
++    }
++    sSuperStrikeBallShooter = result != SUPER_STRIKE_NONE ? pFielder : 0;
++    sSuperStrikeBallResult = result;
++    sSuperStrikeBallTime = GetFixedUpdateTask()->mSimulationTime;
++    if (result == SUPER_STRIKE_PERFECT)
++    {
++        g_pBall->m_pPhysicsBall->mbCanCollidePlayer = false;
++        g_pBall->m_pPhysicsBall->mbCanCollideGoalie = false;
++        g_pBall->m_tNoPickupTimer.SetSeconds(sSuperStrikeFlightTime);
++    }
++}
++
++void UpdateSuperStrikeBall(cBall* pBall)
++{
++    // A captain who loses the ball before the kick has lost the strike.
++    if (sSuperStrikeShooter != 0 && pBall->m_pOwner != sSuperStrikeShooter)
++    {
++        sSuperStrikeShooter = 0;
++        sSuperStrikeResult = SUPER_STRIKE_NONE;
++    }
++    if (sSuperStrikeBallResult == SUPER_STRIKE_NONE)
++    {
++        return;
++    }
++    // A goal is counted in the step the ball enters the net, before the next
++    // update of the ball (cGame::CheckForGoal takes it).
++    float fAge = GetFixedUpdateTask()->mSimulationTime - sSuperStrikeBallTime;
++    if (pBall->m_pOwner == 0 && pBall->meBallState == BALL_STATE_SHOT && fAge >= 0.0f && fAge < sSuperStrikeFlightTime)
++    {
++        return;
++    }
++    int nSide;
++    if (pBall->GetInNet(nSide) && !g_pGame->m_bBallInNet)
++    {
++        return;
++    }
++    if (sSuperStrikeBallResult == SUPER_STRIKE_PERFECT)
++    {
++        pBall->m_pPhysicsBall->mbCanCollidePlayer = true;
++        pBall->m_pPhysicsBall->mbCanCollideGoalie = true;
++        pBall->m_tNoPickupTimer.SetSeconds(0.0f);
++    }
++    sSuperStrikeBallShooter = 0;
++    sSuperStrikeBallResult = SUPER_STRIKE_NONE;
++}
++
++int TakeSuperStrikeGoals(int nSide)
++{
++    cFielder* pShooter = sSuperStrikeBallShooter;
++    if (pShooter == 0 || pShooter->m_pTeam->m_nSide != nSide)
++    {
++        return 1;
++    }
++    int nGoals = sSuperStrikeBallResult == SUPER_STRIKE_PERFECT ? 2 : 1;
++    StatsTracker::Instance()->TrackStat(
++        STATS_MEGASTRIKE_GOALS, nSide, pShooter->m_DetPlayer.m_ID, nGoals, 0, 0, 0);
++    // The ball keeps its result until its update makes it an ordinary one.
++    sSuperStrikeBallShooter = 0;
++    return nGoals;
++}
++#endif
++
+ float cFielder::GetMegaStrikeMinBalls()
+ {
+     float fShooting = this->GetTweaks()->fShooting;
+@@ -3167,6 +3350,9 @@ void cFielder::InitActionMegaStrikeMeter(bool bParam)
+         ShootToScoreMeter::instance.SetSegment4Width(fSegmentD);
+ 
+         m_fMegaStrikeLastSegmentPosition = m_fMegaStrikeSegment4Position;
++#if defined(MSCHARGED_TWEAKS)
++        ShootToScoreMeter::SetSuperStrike(SuperStrikesPlayed(), sSuperStrikeFirstCentre, SuperStrikeFirstWidth(this));
++#endif
+ 
+         StopSound(0x5C8E379, this);
+         PlaySound(0, 0x5C8E379, "Needle Left", this);
+@@ -3185,6 +3371,19 @@ void cFielder::AdvanceMegaStrikeMeter(float fDeltaT, bool bButtonPressed, int nP
+         tDebugPrintManager::Print(DC_NETWORK, "Button pushed phase %d time %f\n", m_bMegaStrikeSecondPhase, m_fMegaStrikePhaseTimeRemaining);
+     }
+ 
++#if defined(MSCHARGED_TWEAKS)
++    // Port tweak "Super Strikes": as in Super Mario Strikers the needle always
++    // runs to the top and all the way back; a press at the very start, or the
++    // second one while the needle is still high, does nothing.
++    const bool bSuperStrike = SuperStrikesPlayed();
++    if (bSuperStrike
++        && (m_bMegaStrikeSecondPhase ? m_fMegaStrikeMeterPosition >= sSuperStrikeSecondLimit
++                                     : m_fMegaStrikeMeterPosition <= gMegaStrikeGreenBarPosition))
++    {
++        bButtonPressed = false;
++    }
++#endif
++
+     if (bButtonPressed)
+     {
+         if (!m_bMegaStrikeSecondPhase)
+@@ -3237,6 +3436,14 @@ void cFielder::AdvanceMegaStrikeMeter(float fDeltaT, bool bButtonPressed, int nP
+             float fSecondPhaseTime = InterpolateClamped(gMegaStrikeLowShootingYellowWidth,
+                 gMegaStrikeHighShootingYellowWidth,
+                 this->GetTweaks()->fShooting);
++#if defined(MSCHARGED_TWEAKS)
++            // Port tweak "Super Strikes": their own way back and green zone.
++            if (bSuperStrike)
++            {
++                m_fMegaStrikeSecondPhaseDuration = sSuperStrikeReturnTime;
++                m_fMegaStrikeGreenRegionWidth = SuperStrikeSecondWidth(this);
++            }
++#endif
+ 
+             m_bMegaStrikeSecondPhase = true;
+             m_fMegaStrikePhaseTimeRemaining = m_fMegaStrikeSecondPhaseDuration;
+@@ -3253,6 +3460,13 @@ void cFielder::AdvanceMegaStrikeMeter(float fDeltaT, bool bButtonPressed, int nP
+         }
+     }
+ 
++#if defined(MSCHARGED_TWEAKS)
++    if (bSuperStrike && m_bMegaStrikeSecondPhase)
++    {
++        m_fMegaStrikeMeterPosition = m_fMegaStrikePhaseTimeRemaining / m_fMegaStrikeSecondPhaseDuration;
++    }
++    else
++#endif
+     if (m_bMegaStrikeSecondPhase)
+     {
+         m_fMegaStrikeMeterPosition
+@@ -3333,6 +3547,15 @@ void cFielder::UpdateMegaStrikeMeter(float fDeltaT, bool bButtonPressed, int nPa
+         MegaStrikeMeterOverlay* pScene
+             = (MegaStrikeMeterOverlay*)g_pOverlayManager->GetScene(
+                 OVERLAY_MEGA_STRIKE_METER);
++#if defined(MSCHARGED_TWEAKS)
++        // Port tweak "Super Strikes": the captain shoots the ball.
++        if (SuperStrikesPlayed())
++        {
++            pScene->mMegaStrikeStarted = false;
++            BeginSuperStrikeShot(this);
++            return;
++        }
++#endif
+         pScene->mMegaStrikeStarted = true;
+         SetAction(ACTION_MEGA_STRIKE);
+ #if defined(VERSION_R4QP01_REV1) || defined(VERSION_R4QP01_REV2)
+@@ -3391,6 +3614,9 @@ void cFielder::DoMegaMeterFirstButtonPressEvent(int nParam)
+     event.v3Position = v3Column;
+     DeliverMegaStrikeMeterFirstEvent(g_pGame, &event);
+ 
++#if defined(MSCHARGED_TWEAKS)
++    if (!SuperStrikesPlayed()) // whose needle goes on to the top
++#endif
+     if (m_fMegaStrikePhaseTimeRemaining >= 0.0f)
+     {
+         m_fMegaStrikePhaseTimeRemaining = -1.0f;
+@@ -3425,6 +3651,13 @@ void cFielder::DoMegaMeterSecondButtonPressEvent(int nParam)
+         = ShootToScoreMeter::instance.m_v3OriginalMeterPosition;
+ 
+     m_fLocalMegaStrikeAccuracy = GetMegaStrikeAccuracy(this, 0);
++#if defined(MSCHARGED_TWEAKS)
++    // Port tweak "Super Strikes": both presses in the green are the perfect one.
++    if (SuperStrikesPlayed() && m_fLocalMegaStrikeAccuracy >= 0.0f)
++    {
++        m_fLocalMegaStrikeAccuracy = m_fLocalMegaStrikeNumBalls >= 2.0f ? 1.0f : 0.5f;
++    }
++#endif
+ 
+     for (int i = 0; i < 2; i++)
+     {
+@@ -3490,6 +3723,14 @@ void cFielder::DoMegaMeterSecondButtonPressEvent(int nParam)
+ 
+ float GetMegaStrikeShotCount(cFielder* pFielder, int nParam)
+ {
++#if defined(MSCHARGED_TWEAKS)
++    // Port tweak "Super Strikes": the goals the strike can still count.
++    if (SuperStrikesPlayed())
++    {
++        float fPosition = nParam != 0 ? pFielder->m_fMegaStrikeMeterPosition : pFielder->m_fMegaStrikeFirstPressPosition;
++        return fabsf(fPosition - sSuperStrikeFirstCentre) <= 0.5f * SuperStrikeFirstWidth(pFielder) ? 2.0f : 1.0f;
++    }
++#endif
+     float fResult = pFielder->GetMegaStrikeMinBalls();
+     float fMeterMax = pFielder->GetMegaStrikeMaxBalls();
+     float fMeterRange = fMeterMax - pFielder->GetMegaStrikeMinBalls();
+diff --git a/src/Game/Ball.cpp b/src/Game/Ball.cpp
+index 59f41d8e..9e13fc60 100644
+--- a/src/Game/Ball.cpp
++++ b/src/Game/Ball.cpp
+@@ -1,6 +1,7 @@
+ #include "Game/AI/FielderDesireTypes.h"
+ #if defined(MSCHARGED_TWEAKS)
+ #include "mscharged_sim_profile.h"
++#include "mscharged_super_strike.h"
+ #endif
+ #include "NL/nlDLListContainer.inl"
+ #include "Game/AI/Scripts/ScriptQuestions.h"
+@@ -2285,6 +2286,9 @@ void cBall::Update(float fDeltaT)
+     {
+         UpdateBallStateAndTimers(this, fDeltaT);
+         DecayBallCharge(this);
++#if defined(MSCHARGED_TWEAKS)
++        UpdateSuperStrikeBall(this);
++#endif
+ 
+         bool bKillHeaderTarget = true;
+         static Timer tHeaderTargetTimer(0.33f);
+diff --git a/src/Game/Game.cpp b/src/Game/Game.cpp
+index cf11a6b7..8f12ed1a 100644
+--- a/src/Game/Game.cpp
++++ b/src/Game/Game.cpp
+@@ -53,6 +53,7 @@
+ #include "Game/Render/NPCManager.h"
+ #include "Game/Render/PeachPhoto.h"
+ #include "mscharged_tweaks.h"
++#include "mscharged_super_strike.h"
+ #if defined(MSCHARGED_TWEAKS)
+ #include "Game/DB/CharacterInfo.h"
+ #endif
+@@ -958,7 +959,13 @@ void cGame::CheckForGoal()
+     {
+         nSide = (nSide + 1) % 2;
+         m_nLastTeamToScore = nSide;
++#if defined(MSCHARGED_TWEAKS)
++        // Port tweak "Super Strikes": a perfect one counts two goals.
++        const int nGoals = TakeSuperStrikeGoals(nSide);
++        g_pTeams[nSide]->m_nScore += nGoals;
++#else
+         g_pTeams[nSide]->m_nScore += 1;
++#endif
+ 
+         if (GameInfoManager::Instance()->IsInChallengeMode()
+             && g_pStrikerChallenge->mCondition == CHALLENGE_SHUTOUT && nSide == 1)
+@@ -1029,7 +1036,11 @@ void cGame::CheckForGoal()
+         }
+ 
+         GoalScoredDataExt goalScored;
++#if defined(MSCHARGED_TWEAKS)
++        goalScored.data.uNumGoalsScored = nGoals;
++#else
+         goalScored.data.uNumGoalsScored = 1;
++#endif
+         goalScored.data.uTeamIndex = nSide;
+         goalScored.data.uGoalType = g_pBall->m_uGoalType;
+         goalScored.data.v3ShotPosition = g_pBall->m_v3ShotOrigin;
+diff --git a/src/Game/Render/ShootToScoreMeter.cpp b/src/Game/Render/ShootToScoreMeter.cpp
+index 923913a2..84131841 100644
+--- a/src/Game/Render/ShootToScoreMeter.cpp
++++ b/src/Game/Render/ShootToScoreMeter.cpp
+@@ -313,6 +313,50 @@ void ShootToScoreMeter::DrawIndicatorBar(float angle,
+         &barQuad);
+ }
+ 
++#if defined(MSCHARGED_TWEAKS)
++// Port tweak "Super Strikes" (mscharged_super_strike.h).
++static bool sSuperStrike;
++static float sSuperStrikeAngle;
++static float sSuperStrikeWidth;
++static nlColour sSuperStrikeColour = { 181, 240, 255, 255 };
++
++void ShootToScoreMeter::SetSuperStrike(bool enabled, float centre, float width)
++{
++    sSuperStrike = enabled;
++    sSuperStrikeAngle = MeterPosition(centre);
++    sSuperStrikeWidth = MeterPosition(width);
++}
++
++void ShootToScoreMeter::DrawSuperStrikeZones(const nlMatrix4& meterMatrix, float scale)
++{
++    float half = 0.5f * sSuperStrikeWidth;
++    bool hit = mbShowSavedWhiteBar && fabsf(m_fSavedWhiteBarAngle - sSuperStrikeAngle) <= half;
++    if (!mbShowSavedWhiteBar)
++    {
++        DrawColouredRegion(sSuperStrikeAngle - 2.0f * half, sSuperStrikeAngle + 2.0f * half,
++            sYellowRegionColour, sYellowRegionColour, meterMatrix, scale);
++    }
++    if (hit || !mbShowSavedWhiteBar)
++    {
++        const nlColour& colour = hit ? sSuperStrikeColour : sGreenRegionColour;
++        DrawColouredRegion(sSuperStrikeAngle - half, sSuperStrikeAngle + half, colour, colour, meterMatrix, scale);
++    }
++    if (mbShowGreenRegion)
++    {
++        float low = m_fGreenBarAngle - m_fGreenRegionWidth;
++        DrawColouredRegion(low > 0.0f ? low : 0.0f, m_fGreenBarAngle + m_fGreenRegionWidth,
++            sYellowRegionColour, sYellowRegionColour, meterMatrix, scale);
++        low = m_fGreenBarAngle - 0.5f * m_fGreenRegionWidth;
++        DrawColouredRegion(low > 0.0f ? low : 0.0f, m_fGreenBarAngle + 0.5f * m_fGreenRegionWidth,
++            sGreenRegionColour, sGreenRegionColour, meterMatrix, scale);
++    }
++    if (mbShowSavedWhiteBar)
++    {
++        DrawIndicatorBar(m_fSavedWhiteBarAngle, hit ? sSuperStrikeColour : sWhiteBarColour, meterMatrix, scale);
++    }
++}
++#endif
++
+ void ShootToScoreMeter::DrawMeter()
+ {
+     glSetRasterState((eGLState)6, 0);
+@@ -400,7 +444,19 @@ void ShootToScoreMeter::DrawMeter()
+     nlColour orange = sOrangeRegionColour;
+     nlColour red = sRedRegionColour;
+ 
+-    if (mbShowGreenRegion)
++#if defined(MSCHARGED_TWEAKS)
++    if (sSuperStrike)
++    {
++        DrawSuperStrikeZones(matrix, screenWidth);
++        orange = yellow = red = green; // the needle, once in the green
++    }
++#endif
++
++    if (mbShowGreenRegion
++#if defined(MSCHARGED_TWEAKS)
++        && !sSuperStrike
++#endif
++    )
+     {
+         DrawColouredRegion(m_fGreenBarAngle - 0.5f * m_fGreenRegionWidth,
+             m_fGreenBarAngle + 0.5f * m_fGreenRegionWidth, green, green,
+@@ -410,6 +466,13 @@ void ShootToScoreMeter::DrawMeter()
+             matrix, screenWidth);
+     }
+ 
++#if defined(MSCHARGED_TWEAKS)
++    if (sSuperStrike)
++    {
++        // The zones above are all it shows.
++    }
++    else
++#endif
+     if (mbShowSavedWhiteBar)
+     {
+         nlColour savedColour = white;

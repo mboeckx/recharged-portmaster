@@ -188,6 +188,10 @@ void UseName(Program& program, GLuint name) {
     program.clipFix = gl.GetUniformLocation(name, "clip_fix");
     program.immediates[0] = gl.GetUniformLocation(name, "imm_vs.words[0]");
     program.immediates[1] = gl.GetUniformLocation(name, "imm_fs.words[0]");
+    for (int stage = 0; stage < 2; ++stage) {
+        const std::string first = std::string(kConstantNames[stage]) + "[0]";
+        program.constants[stage].location = gl.GetUniformLocation(name, first.c_str());
+    }
 }
 
 std::mutex g_programsMutex;
@@ -212,6 +216,13 @@ std::shared_ptr<Program> GetProgram(const StageSource& vertex, const StageSource
     program->textures.insert(program->textures.end(), vertex.textures.begin(), vertex.textures.end());
     program->immediateWords[0] = std::min(vertex.immediateWords, 32u);
     program->immediateWords[1] = std::min(fragment.immediateWords, 32u);
+    for (int stage = 0; stage < 2; ++stage) {
+        const auto& source = stage == 0 ? vertex : fragment;
+        auto& constants = program->constants[stage];
+        constants.ranges = source.constants;
+        constants.indices = source.constantIndices;
+        constants.values.resize(source.constantIndices.size() * 4);
+    }
     if (!Binaries() || !g_cache.Has(program->binaryKey)) {
         const GLuint name = CompileProgram(vertex, fragment, program->binaryKey, error);
         if (!name) return nullptr;
@@ -231,7 +242,7 @@ std::shared_ptr<Program> GetProgram(const StageSource& vertex, const StageSource
 }
 
 // WebGPU allows a pipeline without a fragment stage (depth only); ES does not.
-const StageSource kNoFragment{"#version 310 es\nprecision highp float;\nvoid main()\n{\n}\n", {}, {}, 0, {}};
+const StageSource kNoFragment{"#version 310 es\nprecision highp float;\nvoid main()\n{\n}\n", {}, {}, {}, {}, 0, {}};
 
 } // namespace
 

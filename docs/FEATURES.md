@@ -194,6 +194,8 @@ still unfinished, only `super_team = true` in `recharged.ini`:
   own screen, so it acts online too.
 - **No Mega Strikes** for both teams, the usual competitive rule. Skillshots
   stay, and Strikers 101 lessons keep their own rules.
+- **Super Strikes**: captains shoot the Super Strike of Super Mario Strikers
+  (two timed presses, two goals for a perfect one) instead of the Mega Strike.
 - **Unlock everything**: all characters, stadiums and cheats, through the
   game's own unlock switch; the save is not changed.
 - **CPU vs CPU**: in Domination, press Done on Choose Sides without picking a

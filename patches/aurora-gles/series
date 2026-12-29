@@ -7,3 +7,4 @@
 0007-give-a-handhelds-gpu-longer-before-a-wait-fails.patch
 0008-decode-movies-with-the-programs-neon-decoder.patch
 0009-let-go-of-movie-frames-on-handhelds.patch
+0010-vertex-shaders-that-read-less-and-never-branch-for-it.patch

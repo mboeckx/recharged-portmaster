@@ -205,6 +205,7 @@ struct Buffer : RefCounted<Buffer> {
     // GL thread
     GLuint name = 0;
     uint64_t allocated = 0;
+    std::vector<uint8_t> uniforms; // what a uniform buffer holds, for plain uniforms
     struct Rows {
         GLuint name = 0;
         uint32_t rows = 0;
@@ -296,6 +297,13 @@ struct Program {
     GLint clipFix = -1;
     GLint immediates[2]{-1, -1};
     uint32_t immediateWords[2]{0, 0};
+    struct Constants {
+        std::vector<ConstantRange> ranges;
+        std::vector<uint32_t> indices;
+        std::vector<uint32_t> values; // GL thread: what the program holds, 4 for each index
+        GLint location = -1;
+        bool set = false;
+    } constants[2];
 
     // GL thread: what the program's uniforms hold.
     std::array<uint32_t, 32> immediateState{};

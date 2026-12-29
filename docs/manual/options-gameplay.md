@@ -53,6 +53,12 @@ Rules many players use for fairer matches. They count from the next match.
   stadiums. You see only its sparks. The ball and items bounce off, and players get a
   shock instead of falling off the island.
 - **No Mega Strikes:** Mega Strikes are off for both teams. Skillshots stay.
+- **Super Strikes** (on by default on handhelds): the captain's full charge opens the Super
+  Strike of Super Mario Strikers instead of the Mega Strike. Press shoot while the needle is
+  in the green zone on its way up, and again in the green zone on its way back. Both in the
+  green: nothing stops the shot and it counts **two goals**. Only the second: one goal.
+  Otherwise the goalie can save it. The CPU's captains play by the same rules. Strikers 101
+  and online matches keep the Mega Strike.
 - **Match point** (on by default): in a match to a number of goals, the siren and the
   sudden death music play once **both** teams are one goal from winning, and the HUD shows
   **SUDDEN DEATH**. Only sound and HUD change.

@@ -265,6 +265,35 @@ struct Groups {
     std::array<std::array<uint32_t, 4>, 4> offsets{};
 };
 
+// The constants a program reads from its uniform buffers as plain uniforms.
+void ApplyConstants(Program& program, const Groups& groups, uint32_t dirty) {
+    for (auto& constants : program.constants) {
+        if (constants.location < 0) continue;
+        bool changed = !constants.set;
+        for (const auto& range : constants.ranges) {
+            if ((dirty >> range.group & 1) == 0 || !groups.group[range.group & 3]) continue;
+            const auto* entry = groups.group[range.group & 3]->Find(range.binding);
+            if (!entry || !entry->buffer) continue;
+            const auto& bytes = entry->buffer->uniforms;
+            const uint64_t offset =
+                entry->offset + (entry->dynamicIndex >= 0 ? groups.offsets[range.group & 3][entry->dynamicIndex & 3] : 0);
+            for (uint32_t i = range.first; i < range.first + range.count; ++i) {
+                const uint64_t at = offset + uint64_t{constants.indices[i]} * 16;
+                std::array<uint32_t, 4> value{};
+                if (at < bytes.size()) std::memcpy(value.data(), bytes.data() + at, std::min<uint64_t>(16, bytes.size() - at));
+                uint32_t* have = constants.values.data() + size_t{i} * 4;
+                if (std::memcmp(have, value.data(), 16) != 0) {
+                    std::memcpy(have, value.data(), 16);
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) continue;
+        gl.Uniform4uiv(constants.location, static_cast<GLsizei>(constants.indices.size()), constants.values.data());
+        constants.set = true;
+    }
+}
+
 // `dirty`: the groups set since the last draw, all of them with a new program.
 void ApplyGroups(const Program& program, const Groups& groups, uint32_t dirty) {
     for (const auto& ubo : program.ubos) {
@@ -430,6 +459,7 @@ void RunPass(const RenderPass& pass) {
         }
         if (dirty) {
             ApplyGroups(program, groups, dirty);
+            ApplyConstants(program, groups, dirty);
             dirty = 0;
         }
         if (attributesDirty) {
@@ -732,6 +762,11 @@ void Buffer::Write(uint64_t offset, const void* data, uint64_t bytes) {
             left -= written;
         }
         return;
+    }
+    if (usage & WGPUBufferUsage_Uniform) {
+        if (offset == 0) uniforms.clear();
+        if (uniforms.size() < offset + bytes) uniforms.resize(offset + bytes);
+        std::memcpy(uniforms.data() + offset, data, bytes);
     }
     const GLenum target = GL_COPY_WRITE_BUFFER;
     if (!name) gl.GenBuffers(1, &name);

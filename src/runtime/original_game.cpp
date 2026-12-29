@@ -5906,8 +5906,14 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // the session log (logs/ beside this executable), independently of the
         // working directory.
         const auto sessionLog=mscharged::platform::SessionLogPath();
-        const auto frameTiming=mscharged::runtime::FrameTimingLog::FromSettings(launch.settings.frame_logging,
+        auto frameTiming=mscharged::runtime::FrameTimingLog::FromSettings(launch.settings.frame_logging,
             sessionLog.empty() ? executableDirectory/"logs" : sessionLog.parent_path());
+#if defined(MSCHARGED_GLES)
+        // Handhelds always say how fast they run: one line in the session log
+        // every ten seconds, from the same measurements, kept in memory only.
+        const bool shortTiming=!frameTiming;
+        if(shortTiming) frameTiming=std::make_unique<mscharged::runtime::FrameTimingLog>(nullptr,std::filesystem::path{});
+#endif
         auto* takeStadium=reinterpret_cast<int(*)()>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_take_stadium"));
         // The frame log also times the GX pipeline's phases (off otherwise).
@@ -7705,6 +7711,11 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 observeOptions(); observeBoot(); observePresence(); observeCompetitive(); observeDraft(); observeRanked(); observeNetplay(); observeOnlineMatch(); observeReplays(); AuroraGXEndDrawReceipt(); ++frames;
                 mscharged::platform::FrameFinished(); // the freeze watch (#121)
                 if(frameTiming){ if(takeStadium)frameTiming->SetArena(takeStadium()); frameTiming->EndFrame(ReadFrameTimingCounters()); }
+#if defined(MSCHARGED_GLES)
+                if(shortTiming)
+                    if(const std::string line=frameTiming->TakeShortSummary(10.0);!line.empty())
+                        mscharged::platform::SessionLogLine(line);
+#endif
                 // Nothing else drains once no host observation is due: without
                 // this the buffer grows every frame until Aurora aborts on its
                 // 4 GiB size limit. Draining waits only for the queued backlog.

@@ -282,6 +282,11 @@ panel_hint = true
 # pages before it.
 # no_mega_strikes: Mega Strikes off for both teams; Skillshots stay (Strikers
 # 101 lessons keep their own rules).
+# super_strikes: a captain's full charge opens the Super Strike of Super Mario
+# Strikers instead of the Mega Strike: stop the needle in the green zone on its
+# way up and again on its way back. Both: nothing stops the shot and it counts
+# two goals; only the second: one goal; else the goalie can save it. Strikers
+# 101 and online matches keep the Mega Strike. On by default on handhelds.
 # unlock_all: all characters, stadiums and cheats; the save is not changed.
 # cpu_vs_cpu: in Domination, Done on Choose Sides also works with no side
 # picked; the CPU then plays both teams (from the pause menu too).
@@ -337,6 +342,7 @@ skip_intro = false
 fast_menus = false
 stats_first = false
 no_mega_strikes = false
+# super_strikes = true
 unlock_all = false
 cpu_vs_cpu = false
 fast_terrain = false

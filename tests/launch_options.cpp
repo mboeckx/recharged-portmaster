@@ -142,7 +142,8 @@ int main()
             // The INI's tweaks, plus the recommended ones it leaves at their default.
             Check(played.settings.GameTweakMask()
                     == (GameTweakBit(GameTweak::SkipIntro) | GameTweakBit(GameTweak::UnlockAll)
-                        | GameTweakBit(GameTweak::MatchPoint) | GameTweakBit(GameTweak::OverrideRetailMenus))
+                        | GameTweakBit(GameTweak::MatchPoint) | GameTweakBit(GameTweak::OverrideRetailMenus)
+                        | (kGameTweaks[GameTweakIndex(GameTweak::SuperStrikes)].on_by_default ? GameTweakBit(GameTweak::SuperStrikes) : 0u))
                 && played.tweaks_source == SettingSource::Config, "INI tweaks not resolved");
             LaunchOptions retail; retail.no_tweaks = true;
             const auto original = ResolveLaunch(tweakedFile, retail);

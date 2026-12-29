@@ -85,6 +85,7 @@ struct Device {
     // direction dekes the way the D-pad is held. `dpad_seconds`: how long it
     // has steered the pointer, which starts slow and speeds up.
     bool stickless = false;
+    bool stickless_menu = false; // A and B are the menus'
     float dpad_seconds = 0;
     // This pad's profile: its buttons and sticks.
     mscharged::platform::GamepadProfile profile{mscharged::platform::DefaultGamepadBindings()};
@@ -722,7 +723,9 @@ void UpdateStickDirections(Device& pad, bool focused) {
         pad.stick_held[n] = focused && mscharged::platform::GamepadStickDirectionHeld(
             pad.input, mscharged::platform::kGamepadStickBase + int(n), pad.stick_held[n]);
 }
-// A stickless pad's Wii D-pad, + and -, in WPAD order (`buttons` as bound). In
+// A stickless pad's A, B, Wii D-pad, + and -, in WPAD order (`buttons` as
+// bound, for a match: A shoots, B passes). In menus A and B change places, so
+// that A confirms; one held meanwhile stays what it was until it is let go. In
 // Recharged's own pages the D-pad moves the lit item. In a match (the game's
 // pointer camera off) a button bound to a Wii D-pad direction is the deke and
 // slide button: it presses the directions the D-pad is held in, else its own.
@@ -735,6 +738,10 @@ void SticklessButtons(Device& pad, std::array<bool, 11>& buttons, bool pages) {
                                    SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_LEFT),
                                    SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)};
     const bool match = !pages && !pad.pointer_camera;
+    auto& a = buttons[0];
+    auto& b = buttons[mscharged::GamepadActionB - mscharged::GamepadActionA];
+    if (!a && !b) pad.stickless_menu = !match;
+    if (pad.stickless_menu) std::swap(a, b);
     if (match) {
         const bool deke = buttons[up] || buttons[up + 1] || buttons[up + 2] || buttons[up + 3];
         if (deke && (dpad[0] || dpad[1] || dpad[2] || dpad[3]))
@@ -1200,6 +1207,8 @@ void ServiceDesktopWpad() {
         auto nunchuk = GamepadNunchuk(*pad, pad_focused);
         // In Recharged's pages a stickless pad's D-pad moves the lit item alone.
         if (pad->stickless && pages) nunchuk.stick_x = nunchuk.stick_y = 0;
+        // L1 is C in a match alone: in menus it is -.
+        if (pad->stickless && buttons[mscharged::GamepadActionMinus - mscharged::GamepadActionA]) nunchuk.c = false;
         UpdateGamepadShakes(*pad, pad_focused);
         const auto pointer = GamepadPointer(state, *pad, pad_focused && !(pad->stickless && pages), now);
         Report(*pad, buttons, now, pad->dpd_source.generation ? &pointer : nullptr, &nunchuk);

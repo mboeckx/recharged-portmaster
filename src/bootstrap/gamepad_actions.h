@@ -22,9 +22,11 @@ struct GamepadAction
     const char* defaults; // default inputs
     const char* classic;  // inputs of the built-in Classic 1.1 profile
     // Default's on a pad without sticks (a handheld's own, such as the GKD
-    // Pixel 2's): its D-pad moves and points, so R1 is the deke, the Wii D-pad
-    // the way the D-pad is held (desktop_wpad.cpp); START pauses, SELECT is
-    // HOME, and L1 and R1 are - and + in menus. Names are the cap labels.
+    // Pixel 2's), in a match: A shoots, B passes, X is a lob pass (Z with it),
+    // Y tackles, L1 uses the item. Its D-pad moves and points, so R1 is the
+    // deke, the Wii D-pad the way the D-pad is held; START pauses, SELECT is
+    // HOME. In menus A and B are the Wii's, and L1 and R1 are - and +
+    // (desktop_wpad.cpp). Names are the cap labels.
     const char* stickless;
 };
 
@@ -47,8 +49,8 @@ enum GamepadActionIndex : std::size_t
 };
 
 inline constexpr std::array<GamepadAction, GamepadActionCount> kGamepadActions{{
-    {"a", "A", "Pass / Switch Player / Confirm", "a", "a", "a"},
-    {"b", "B", "Shoot / Clear / Back", "b | righttrigger", "b", "b | righttrigger"},
+    {"a", "A", "Pass / Switch Player / Confirm", "a", "a", "b | x"},
+    {"b", "B", "Shoot / Clear / Back", "b | righttrigger", "b", "a"},
     {"one", "1", "Pause Menu", "start | back", "x", "start"},
     {"two", "2", "Not Used", "none", "y", "none"},
     {"plus", "+ (Plus)", "Page Right", "start", "start", "rightshoulder"},
@@ -58,10 +60,10 @@ inline constexpr std::array<GamepadAction, GamepadActionCount> kGamepadActions{{
     {"down", "D-pad down", "Deke / Slide Tackle", "dpdown | rightstick_down", "dpdown", "none"},
     {"left", "D-pad left", "Deke / Slide Tackle", "dpleft | rightstick_left", "dpleft", "none"},
     {"right", "D-pad right", "Deke / Slide Tackle", "dpright | rightstick_right | rightshoulder", "dpright", "rightshoulder"},
-    {"c", "C", "Use Item / Super Ability", "x", "leftshoulder", "x"},
-    {"z", "Z", "Chip Ahead / Lob Pass / Lob Shot", "lefttrigger", "lefttrigger", "lefttrigger"},
+    {"c", "C", "Use Item / Super Ability", "x", "leftshoulder", "leftshoulder"},
+    {"z", "Z", "Chip Ahead / Lob Pass / Lob Shot", "lefttrigger", "lefttrigger", "x | righttrigger"},
     {"shake_remote", "Shake Wii Remote", "Big Hit", "y", "righttrigger", "y"},
-    {"shake_nunchuk", "Shake Nunchuk", "Switch Items", "leftshoulder", "rightshoulder", "leftshoulder"},
+    {"shake_nunchuk", "Shake Nunchuk", "Switch Items", "leftshoulder", "rightshoulder", "lefttrigger"},
     {"recenter_pointer", "Recenter pointer", "Back to the middle", "rightstick", "rightstick", "none"},
 }};
 

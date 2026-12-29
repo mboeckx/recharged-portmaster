@@ -19,6 +19,10 @@
       "name": "Keine Megaschüsse",
       "about": "Megaschüsse sind für beide Teams aus."
     },
+    "super_strikes": {
+      "name": "Superschüsse",
+      "about": "Kapitäne schießen den Superschuss aus Super Mario Strikers statt des Megaschusses."
+    },
     "unlock_all": {
       "name": "Alles freischalten",
       "about": "Schaltet alle Charaktere, Stadien und Cheats frei, ohne deinen Spielstand zu ändern."

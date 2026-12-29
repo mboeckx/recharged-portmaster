@@ -845,13 +845,19 @@ int main()
         // [gameplay] tweaks: only the recommended ones on by default and
         // without the section, and those turn off; each round trips on its
         // own and invalid values are rejected.
-        const unsigned recommended = GameTweakBit(GameTweak::MatchPoint) | GameTweakBit(GameTweak::OverrideRetailMenus);
+#if defined(MSCHARGED_GLES)
+        const unsigned handheld = GameTweakBit(GameTweak::SuperStrikes); // on by default there
+#else
+        const unsigned handheld = 0;
+#endif
+        const unsigned recommended = GameTweakBit(GameTweak::MatchPoint) | GameTweakBit(GameTweak::OverrideRetailMenus)
+            | handheld;
         Require(defaults.GameTweakMask() == recommended, "Only recommended tweaks are on by default");
         std::ofstream(path) << "[game]\ndisc = game.rvz\n";
         Require(LoadConfig(path).settings.GameTweakMask() == recommended,
             "No [gameplay] section means the recommended tweaks");
         std::ofstream(path) << "[game]\ndisc = game.rvz\n[gameplay]\nmatch_point = false\n"
-                                "override_retail_menus = false\n";
+                                "override_retail_menus = false\nsuper_strikes = false\n";
         Require(LoadConfig(path).settings.GameTweakMask() == 0, "A recommended tweak turns off");
         // Defence priority, which no match has any more (issue #256): an old
         // INI's key does nothing and goes with the next save.

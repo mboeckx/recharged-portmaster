@@ -19,6 +19,15 @@ struct UboBinding {
     uint32_t binding = 0;
 };
 
+// Constants of a uniform buffer that the shader reads as plain uniforms,
+// `count` of them from kConstantNames[stage] element `first` on.
+struct ConstantRange {
+    uint32_t group = 0;
+    uint32_t binding = 0;
+    uint32_t first = 0;
+    uint32_t count = 0;
+};
+
 struct TextureBinding {
     uint32_t unit = 0;
     uint32_t texGroup = 0;
@@ -32,6 +41,8 @@ struct StageSource {
     std::string glsl;
     std::vector<UboBinding> ubos;
     std::vector<TextureBinding> textures;
+    std::vector<ConstantRange> constants;
+    std::vector<uint32_t> constantIndices; // of each: which vec4 of its buffer
     // 32-bit words of the immediates block, 0 without one. The uniform is
     // kImmediateName[stage].
     uint32_t immediateWords = 0;
@@ -42,6 +53,8 @@ struct StageSource {
 // stage takes the upper ones.
 inline constexpr uint32_t kFragmentUnits = 12;
 inline constexpr uint32_t kFragmentUbos = 6;
+inline constexpr const char* kConstantNames[2]{"vs_constants", "fs_constants"};
+inline constexpr uint32_t kMaxConstants = 64; // of one stage, vec4s
 
 uint64_t HashBytes(const void* data, size_t size, uint64_t seed = 14695981039346656037ull) noexcept;
 

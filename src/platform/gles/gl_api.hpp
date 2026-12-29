@@ -97,6 +97,7 @@ namespace mscharged::gles {
     X(void, TexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*)) \
     X(void, TexSubImage3D, (GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void*)) \
     X(void, Uniform1uiv, (GLint, GLsizei, const GLuint*)) \
+    X(void, Uniform4uiv, (GLint, GLsizei, const GLuint*)) \
     X(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
     X(void, UseProgram, (GLuint)) \
     X(void, VertexAttribDivisor, (GLuint, GLuint)) \

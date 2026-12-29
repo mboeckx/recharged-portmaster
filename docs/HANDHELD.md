@@ -2,9 +2,9 @@
 
 Made for the GKD Pixel 2 (RK3326, 1 GB of memory, 640x480, no analog sticks)
 with [ZyperOS](https://github.com/tarikbc/ZyperOS). It draws with OpenGL ES 3.1
-through Mesa's Panfrost driver. A first version ran on the device
-as far as the menus, then out of memory; the version after it has not run
-there yet: see [What is tested](#what-is-tested).
+through Mesa's Panfrost driver. The version before this one played a match on
+the device, slowly (by eye 10 to 15 frames a second); the changes since then
+have not run there yet: see [What is tested](#what-is-tested).
 
 ## Install
 
@@ -25,22 +25,44 @@ for later starts. No game data is included.
 | Button | In a match | In menus |
 | --- | --- | --- |
 | D-pad | Move, and aim | Move the pointer |
-| A | Pass, switch player | Confirm |
-| B or R2 | Shoot, clear | Back |
-| X | Use item, super ability | |
-| Y | Big hit | |
-| L2 | Chip, lob pass, lob shot | |
-| L1 | Switch items | Page left (-) |
-| R1 | Deke or slide tackle, the way the D-pad is held | Page right (+) |
+| A | Shoot, clear | Confirm |
+| B | Pass, switch player | Back |
+| Y | Tackle (big hit) | |
+| X | Lob pass | |
+| L1 | Use item, super ability | Page left (-) |
+| R1 | The Wii Remote's D-pad: deke or slide tackle, the way the D-pad is held | Page right (+) |
+| L2 | Switch items | |
+| R2 | Chip: held while shooting, a lob shot | |
 | START | Pause | |
 | SELECT | Recharged's menu | |
 | SELECT + START | Close the game | Close the game |
 
-There is no motion: Y and L1 stand for shaking the Remote and the Nunchuk. The
+There is no motion: Y and L2 stand for shaking the Remote and the Nunchuk. The
 stick tilt and the pointer start slowly and reach full speed after a third of a
 second, so a tap makes a small step. ZyperOS keeps the FUNCTION button for
 itself. A controller with sticks plays as on PC. All buttons can be changed in
 Recharged's menu.
+
+## Super Strikes
+
+Captains shoot the Super Strike of Super Mario Strikers instead of the Mega
+Strike (`super_strikes`, on by default here; Recharged's menu, Gameplay). Hold A
+with a captain until the meter appears, then:
+
+1. Press A while the needle is in the green zone near the top, on its way up.
+2. Press A again in the green zone near the bottom, on its way back.
+
+| Hit | Result |
+| --- | --- |
+| Both | A shot nothing stops: two goals |
+| Only the second | The goalie misses it: one goal |
+| The second just missed (yellow) | The goalie may save it |
+| Neither, or no second press | The goalie saves it |
+
+The closer the first press, the wider the second zone; Donkey Kong and Wario
+have wider zones, Daisy and Peach narrower ones. The CPU's captains play by the
+same rules. Nobody has to catch a volley of balls as the goalie. Strikers 101
+and online matches keep the Mega Strike.
 
 ## The look, and settings
 

@@ -1,0 +1,54 @@
+From: mscharged-port
+Subject: Movies and matches keep pace on a slow handheld
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Handheld builds (MSCHARGED_GLES) only. A movie's next picture is due two
+retraces after the last one was due, not after it was drawn, so late pictures
+no longer slow the whole movie down. A match runs at most three fixed steps for
+one picture unless another machine plays along.
+
+diff --git a/src/Game/Sys/movie.cpp b/src/Game/Sys/movie.cpp
+index 23bb4167..225e2d30 100644
+--- a/src/Game/Sys/movie.cpp
++++ b/src/Game/Sys/movie.cpp
+@@ -300,7 +300,19 @@ bool MoviePlay()
+         }
+ 
+         ++g_uCurrentFrame;
++#if defined(MSCHARGED_GLES)
++        // A picture is due every second retrace. Counting from the last one
++        // drawn makes every late picture delay all that follow (a movie on a
++        // slow handheld ran at 80% of its speed); counting from when it was
++        // due lets the next one catch up. Too far behind, it starts anew.
++        g_uNextDecodeFrame += 2;
++        if (frame > g_uNextDecodeFrame + 6)
++        {
++            g_uNextDecodeFrame = frame;
++        }
++#else
+         g_uNextDecodeFrame = frame + 2;
++#endif
+ 
+         GXInvalidateTexAll();
+         pTex[0]->Prepare();
+diff --git a/src/Game/Task/FixedUpdateTask.cpp b/src/Game/Task/FixedUpdateTask.cpp
+index 46e86958..2f9fb24a 100644
+--- a/src/Game/Task/FixedUpdateTask.cpp
++++ b/src/Game/Task/FixedUpdateTask.cpp
+@@ -399,6 +399,16 @@ void FixedUpdateTask::Run(float dt)
+         mAccumulatedDeltaT += dt * mTimeScale * mscharged_tweak_replay_rate();
+ #else
+         mAccumulatedDeltaT += dt * mTimeScale;
++#endif
++#if defined(MSCHARGED_GLES)
++        // A handheld too slow for a scene runs at most three steps (60 ms) for
++        // one picture: the match slows down a little instead of the characters
++        // jumping ahead, and a slow frame does not make the next one slower.
++        // Two machines playing each other keep the real time.
++        while (mAccumulatedDeltaT >= 4.0f * g_fFixedUpdateTick && !g_pNetworkSession->IsLiveNetworkGame())
++        {
++            mAccumulatedDeltaT -= g_fFixedUpdateTick;
++        }
+ #endif
+         mInterpolationDeltaT = mAccumulatedDeltaT;
+ 

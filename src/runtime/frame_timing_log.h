@@ -115,6 +115,10 @@ public:
     // Appends a complete record (EndFrame and tests).
     void Add(const FrameTimingRecord& record);
     std::string Summary() const;
+    // The records since the last call in one line, once they cover `seconds`
+    // (empty before), and forgets them: for a log that runs a whole session in
+    // memory (handheld builds write it to the session log).
+    std::string TakeShortSummary(double seconds);
     const std::vector<FrameTimingRecord>& Records() const { return records_; }
 
 private:

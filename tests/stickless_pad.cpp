@@ -110,9 +110,10 @@ int main(int, char**) {
         Until([] { return Report().button == 0; }, "The pad rests with a button pressed");
 
         // The match's controls (docs/HANDHELD.md).
-        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_A, "A");
-        Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_B, "B");
-        Presses(SDL_GAMEPAD_BUTTON_WEST, WPAD_BUTTON_FS_C, "X");
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_B, "A");
+        Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_A, "B");
+        Presses(SDL_GAMEPAD_BUTTON_WEST, WPAD_BUTTON_A | WPAD_BUTTON_FS_Z, "X");
+        Presses(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, WPAD_BUTTON_FS_C, "L1");
         Presses(SDL_GAMEPAD_BUTTON_START, WPAD_BUTTON_1, "START");
         Presses(SDL_GAMEPAD_BUTTON_BACK, WPAD_BUTTON_HOME, "SELECT");
         Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_RIGHT, "R1");
@@ -123,28 +124,46 @@ int main(int, char**) {
         Stick(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 1, 0, "Right");
         Stick(SDL_GAMEPAD_BUTTON_DPAD_UP, 0, 1, "Up");
         Stick(SDL_GAMEPAD_BUTTON_DPAD_DOWN, 0, -1, "Down");
-        // L2 and R2: Z, and B once more.
-        for (const auto [axis, wii] : {std::pair{0, unsigned(WPAD_BUTTON_FS_Z)},
-                                       std::pair{1, unsigned(WPAD_BUTTON_B)}}) {
-            SDL_SetJoystickVirtualAxis(pad, axis, SDL_JOYSTICK_AXIS_MAX);
-            Until([&, wii = wii] { return Report().button == wii; }, "L2 or R2: not pressed");
-            SDL_SetJoystickVirtualAxis(pad, axis, SDL_JOYSTICK_AXIS_MIN);
-            Until([] { return Report().button == 0; }, "L2 or R2: not let go");
-        }
-        // Y shakes the Remote and L1 the Nunchuk: motion, never a button.
-        for (const auto button : {SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}) {
-            const bool remote = button == SDL_GAMEPAD_BUTTON_NORTH;
+        // R2: Z alone.
+        SDL_SetJoystickVirtualAxis(pad, 1, SDL_JOYSTICK_AXIS_MAX);
+        Until([] { return Report().button == WPAD_BUTTON_FS_Z; }, "R2: not pressed");
+        SDL_SetJoystickVirtualAxis(pad, 1, SDL_JOYSTICK_AXIS_MIN);
+        Until([] { return Report().button == 0; }, "R2: not let go");
+        // Y shakes the Remote and L2 the Nunchuk: motion, never a button.
+        for (const bool remote : {true, false}) {
+            const auto press = [&](bool down) {
+                if (remote) Press(SDL_GAMEPAD_BUTTON_NORTH, down);
+                else SDL_SetJoystickVirtualAxis(pad, 0, down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN);
+            };
             const auto rest = Report();
-            Press(button, true);
+            press(true);
             Until([&] {
                 const auto r = Report();
                 return remote ? r.accX != rest.accX || r.accY != rest.accY || r.accZ != rest.accZ
                               : r.fsAccX != rest.fsAccX || r.fsAccY != rest.fsAccY || r.fsAccZ != rest.fsAccZ;
-            }, remote ? "Y: no shake" : "L1: no shake");
+            }, remote ? "Y: no shake" : "L2: no shake");
             Check(Report().button == 0, "A shake pressed a button");
-            Press(button, false);
+            press(false);
             Settle();
         }
+        // In menus the pointer camera is on: A confirms, B goes back, L1 and R1
+        // turn pages. A held from the menu into the match does not shoot.
+        WPADControlDpd(0, WPAD_DPD_STANDARD, nullptr);
+        Until([] { return WPADIsDpdEnabled(0); }, "The pointer camera did not start");
+        Settle();
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_A, "A in a menu");
+        Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_B, "B in a menu");
+        Presses(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, WPAD_BUTTON_MINUS, "L1 in a menu");
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_PLUS, "R1 in a menu");
+        Press(SDL_GAMEPAD_BUTTON_SOUTH, true);
+        Until([] { return Report().button == WPAD_BUTTON_A; }, "A in a menu: not pressed");
+        WPADControlDpd(0, WPAD_DPD_DISABLE, nullptr);
+        Until([] { return !WPADIsDpdEnabled(0); }, "The pointer camera did not stop");
+        Settle();
+        Check(Report().button == WPAD_BUTTON_A, "A held from a menu into a match changed");
+        Press(SDL_GAMEPAD_BUTTON_SOUTH, false);
+        Until([] { return Report().button == 0; }, "A: not let go");
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_B, "A after a menu");
         mscharged::platform::ShutdownDesktopWpad();
         WPADShutdown();
         std::printf("Stickless pad: %u checks passed\n", checks);
