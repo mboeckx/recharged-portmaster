@@ -1,5 +1,5 @@
 #include "platform/desktop_wpad.h"
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
 #include "platform/controller_updates.h"
 #endif
 #include "platform/desktop_dpd.h"
@@ -80,6 +80,12 @@ struct Device {
     // up since, and a press on it was told (TakeDesktopIdleGameCubePress).
     bool idle_released = false, idle_told = false;
     Clock::time_point last_service{};
+    // A handheld's own pad has no sticks: its D-pad is the shared stick
+    // (movement and the pointer), and the button bound to a Wii D-pad
+    // direction dekes the way the D-pad is held. `dpad_seconds`: how long it
+    // has steered the pointer, which starts slow and speeds up.
+    bool stickless = false;
+    float dpad_seconds = 0;
     // This pad's profile: its buttons and sticks.
     mscharged::platform::GamepadProfile profile{mscharged::platform::DefaultGamepadBindings()};
 };
@@ -559,7 +565,7 @@ void Report(Device& device, const std::array<bool, 11>& buttons, Clock::time_poi
     for (int n = 0; n < int(buttons.size()); ++n)
         Require(SDL_SetJoystickVirtualButton(device.virtual_joystick,
             int(SDL_GAMEPAD_BUTTON_MISC1) + n, buttons[n]), "Publish actual desktop buttons");
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     SDL_UpdateJoysticks();
 #else
     mscharged::platform::UpdateVirtualControllers();
@@ -583,6 +589,20 @@ void ApplyPadProfile(State& state, Device& pad, int index) {
     if (pad.profile.follow_controller)
         pad.profile = mscharged::platform::GamepadLayoutProfile(
             mscharged::platform::GamepadFamilyOf(SDL_GetGamepadType(pad.input)), pad.profile.layout);
+    pad.stickless = !SDL_GamepadHasAxis(pad.input, SDL_GAMEPAD_AXIS_LEFTX);
+    if (pad.stickless && pad.profile.follow_controller)
+        pad.profile.bindings = mscharged::platform::SticklessGamepadBindings();
+}
+// The D-pad as a stick, y down.
+mscharged::platform::StickTilt DpadTilt(const Device& pad) {
+    const auto held = [&](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad.input, button) ? 1.0f : 0.0f; };
+    float x = held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) - held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    float y = held(SDL_GAMEPAD_BUTTON_DPAD_DOWN) - held(SDL_GAMEPAD_BUTTON_DPAD_UP);
+    if (x != 0 && y != 0) { x *= 0.70710678f; y *= 0.70710678f; }
+    return {x, y};
+}
+bool IsDpadInput(mscharged::platform::GamepadInput input) {
+    return input >= SDL_GAMEPAD_BUTTON_DPAD_UP && input <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
 }
 void StartPadGyro(State& state, Device& pad, int index);
 void AttachGamepadPlayer(State& state, Device& pad, int index) {
@@ -628,6 +648,7 @@ void StopPadGyro(State& state, Device& pad) {
 // the profile's dead zones; y down as SDL reports it. A real Nunchuk's stick
 // (octagon_stick) leaves its dead zones to the game.
 mscharged::platform::StickTilt PadStick(const Device& pad, bool nunchuk) {
+    if (pad.stickless) return DpadTilt(pad);
     const auto sticks = pad.profile.sticks;
     const bool left = sticks == mscharged::GamepadSticks::Shared
         || nunchuk != (sticks == mscharged::GamepadSticks::Swapped);
@@ -642,6 +663,8 @@ bool PadHeld(const Device& pad, std::size_t action) {
     for (const auto input : pad.profile.bindings[action]) {
         // A tested pad's buttons only (not its triggers or stick directions).
         if (pad.tested && input >= mp::kGamepadTriggerBase) continue;
+        // A stickless pad's D-pad is its stick (see SticklessButtons).
+        if (pad.stickless && IsDpadInput(input)) continue;
         if (mscharged::platform::IsGamepadStickDirection(input)) {
             if (pad.stick_held[std::size_t(input - mscharged::platform::kGamepadStickBase)]) return true;
         } else if (mscharged::platform::GamepadInputHeld(pad.input, input, pad.profile.trigger_press))
@@ -698,6 +721,28 @@ void UpdateStickDirections(Device& pad, bool focused) {
     for (std::size_t n = 0; n < pad.stick_held.size(); ++n)
         pad.stick_held[n] = focused && mscharged::platform::GamepadStickDirectionHeld(
             pad.input, mscharged::platform::kGamepadStickBase + int(n), pad.stick_held[n]);
+}
+// A stickless pad's Wii D-pad, + and -, in WPAD order (`buttons` as bound). In
+// Recharged's own pages the D-pad moves the lit item. In a match (the game's
+// pointer camera off) a button bound to a Wii D-pad direction is the deke and
+// slide button: it presses the directions the D-pad is held in, else its own.
+// In the game's menus the hand points, and that button does nothing. + and -
+// share the shoulder buttons with it, so they press only in menus.
+void SticklessButtons(Device& pad, std::array<bool, 11>& buttons, bool pages) {
+    constexpr std::size_t up = mscharged::GamepadActionUp - mscharged::GamepadActionA;
+    const std::array<bool, 4> dpad{SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_UP),
+                                   SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_DOWN),
+                                   SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_LEFT),
+                                   SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)};
+    const bool match = !pages && !pad.pointer_camera;
+    if (match) {
+        const bool deke = buttons[up] || buttons[up + 1] || buttons[up + 2] || buttons[up + 3];
+        if (deke && (dpad[0] || dpad[1] || dpad[2] || dpad[3]))
+            for (std::size_t n = 0; n < dpad.size(); ++n) buttons[up + n] = dpad[n];
+        buttons[mscharged::GamepadActionPlus - mscharged::GamepadActionA] = false;
+        buttons[mscharged::GamepadActionMinus - mscharged::GamepadActionA] = false;
+    } else
+        for (std::size_t n = 0; n < dpad.size(); ++n) buttons[up + n] = pages && dpad[n];
 }
 mscharged::platform::NativeNunchukObservation GamepadNunchuk(Device& pad, bool focused) {
     // The Nunchuk stick (left by default) through the profile's dead zones, in
@@ -767,7 +812,14 @@ mscharged::platform::NativeDpdObservation GamepadPointer(State& state, Device& p
     } else if (camera_on) pad.pointer_x = pad.pointer_y = 0.5f;
     else if (focused && !pad.tested) {
         const float speed = 1.25f * float(state.settings.pointer_speed) / 100.0f;
-        const auto tilt = PadStick(pad, false);
+        auto tilt = PadStick(pad, false);
+        if (pad.stickless) {
+            // A D-pad has no half way: a tap moves the hand a little, held it
+            // is at full speed after a third of a second.
+            pad.dpad_seconds = tilt.x != 0 || tilt.y != 0 ? pad.dpad_seconds + seconds : 0.0f;
+            const float ramp = 0.25f + 0.75f * std::min(1.0f, pad.dpad_seconds / 0.35f);
+            tilt = {tilt.x * ramp, tilt.y * ramp};
+        }
         pad.pointer_x = std::clamp(pad.pointer_x + tilt.x * speed * seconds, 0.0f, 1.0f);
         pad.pointer_y = std::clamp(pad.pointer_y + tilt.y * speed * seconds, 0.0f, 1.0f);
     }
@@ -839,7 +891,7 @@ void InitializeDesktopWpad(SDL_Window* window, DesktopWpadSettings settings) {
 void ServiceDesktopWpad() {
     RequireOwner();
     auto& state = Get();
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     SDL_UpdateGamepads();
 #else
     UpdateVirtualControllers();
@@ -918,7 +970,7 @@ void ServiceDesktopWpad() {
                         return;
                     }
             };
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
             SDL_Gamepad* input = nullptr;
             const bool used_port = port != nullptr;
             if (used_port) {
@@ -1133,6 +1185,8 @@ void ServiceDesktopWpad() {
                 && SDL_GetGamepadButton(pad->input, SDL_GAMEPAD_BUTTON_LEFT_STICK)
                 && SDL_GetGamepadButton(pad->input, SDL_GAMEPAD_BUTTON_RIGHT_STICK))
             buttons[mscharged::GamepadActionHome - mscharged::GamepadActionA] = true;
+        const bool pages = mscharged::platform::NativeWpadPanelHeld();
+        if (pad->stickless && pad_focused) SticklessButtons(*pad, buttons, pages);
         if (!state.settings.gamepad_players) { Report(*pad, buttons, now); continue; }
         if (pad->channel < 0) {
             // A pad outside the lineup: say which player it became.
@@ -1144,8 +1198,10 @@ void ServiceDesktopWpad() {
             pad->joined = joined;
         }
         auto nunchuk = GamepadNunchuk(*pad, pad_focused);
+        // In Recharged's pages a stickless pad's D-pad moves the lit item alone.
+        if (pad->stickless && pages) nunchuk.stick_x = nunchuk.stick_y = 0;
         UpdateGamepadShakes(*pad, pad_focused);
-        const auto pointer = GamepadPointer(state, *pad, pad_focused, now);
+        const auto pointer = GamepadPointer(state, *pad, pad_focused && !(pad->stickless && pages), now);
         Report(*pad, buttons, now, pad->dpd_source.generation ? &pointer : nullptr, &nunchuk);
     }
 }

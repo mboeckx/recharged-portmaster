@@ -1,0 +1,88 @@
+From: mscharged-port
+Subject: Give a handheld's GPU longer before a wait fails
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+A driver on slow cores can compile several shaders inside one wait.
+
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index 7f87e83..05e7fca 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -36,6 +36,13 @@
+ #include <magic_enum.hpp>
+ 
+ namespace aurora::gfx {
++// How long the GPU may take before a wait for it is an error. A handheld's
++// driver compiles missing shaders on slow cores, several at once.
++#if defined(MSCHARGED_GLES)
++constexpr uint64_t GpuWaitLimitNs = 60'000'000'000;
++#else
++constexpr uint64_t GpuWaitLimitNs = 5'000'000'000;
++#endif
+ using namespace detail;
+ using webgpu::g_device;
+ using webgpu::g_instance;
+@@ -248,7 +255,7 @@ PendingSubmission track_submission() {
+ 
+ void wait_submission(const PendingSubmission& submission) {
+   ZoneScopedN("Wait for previous GPU frame");
+-  const auto waited = g_instance.WaitAny(submission.future, 5'000'000'000);
++  const auto waited = g_instance.WaitAny(submission.future, GpuWaitLimitNs);
+   AURORA_ASSERT(waited == wgpu::WaitStatus::Success && *submission.status == wgpu::QueueWorkDoneStatus::Success,
+                 "Original GX native submission failed to complete on the GPU");
+   AURORA_ASSERT(g_instance.WaitAny(g_device.GetLostFuture(), 0) == wgpu::WaitStatus::TimedOut,
+@@ -573,7 +580,7 @@ void shutdown() {
+   render_worker::synchronize();
+   render_worker::shutdown();
+   if (g_lastWorkSubmission) {
+-    (void)g_instance.WaitAny(g_lastWorkSubmission->future, 5'000'000'000);
++    (void)g_instance.WaitAny(g_lastWorkSubmission->future, GpuWaitLimitNs);
+     g_lastWorkSubmission.reset();
+   }
+   g_processEventsQueued.store(false, std::memory_order_release);
+@@ -794,7 +801,7 @@ void submit_hardware_frame_and_wait() {
+         [completion](wgpu::QueueWorkDoneStatus status, wgpu::StringView) { completion->status = status; });
+     const auto waited = [&] {
+       const phase_times::Span gpuWait{phase_times::GpuWait};
+-      return g_instance.WaitAny(future, 5'000'000'000);
++      return g_instance.WaitAny(future, GpuWaitLimitNs);
+     }();
+     AURORA_ASSERT(waited == wgpu::WaitStatus::Success &&
+         completion->status == wgpu::QueueWorkDoneStatus::Success,
+@@ -910,7 +917,7 @@ void submit_draw_done_and_wait() {
+         [completion](wgpu::QueueWorkDoneStatus status, wgpu::StringView) { completion->status = status; });
+     const auto waited = [&] {
+       const phase_times::Span gpuWait{phase_times::GpuWait};
+-      return g_instance.WaitAny(future, 5'000'000'000);
++      return g_instance.WaitAny(future, GpuWaitLimitNs);
+     }();
+     AURORA_ASSERT(waited == wgpu::WaitStatus::Success,
+                   "GX submitted GPU work wait failed: {}", magic_enum::enum_name(waited));
+@@ -933,7 +940,7 @@ void submit_draw_done_and_wait() {
+             AURORA_ASSERT(status == wgpu::MapAsyncStatus::Success,
+                           "GX continuation staging map failed: {}", magic_enum::enum_name(status));
+           });
+-      AURORA_ASSERT(g_instance.WaitAny(mapped, 5'000'000'000) == wgpu::WaitStatus::Success,
++      AURORA_ASSERT(g_instance.WaitAny(mapped, GpuWaitLimitNs) == wgpu::WaitStatus::Success,
+                     "GX continuation staging map wait failed");
+       g_mappingStates[slot].store(BufferMapState::Mapped, std::memory_order_release);
+       const std::array<ByteBuffer*, 5> buffers{
+diff --git a/lib/gx/fifo.cpp b/lib/gx/fifo.cpp
+index 1b1a8d1..ff66473 100644
+--- a/lib/gx/fifo.cpp
++++ b/lib/gx/fifo.cpp
+@@ -410,7 +410,12 @@ void wait_draw_done() {
+   AURORA_ASSERT(sOwner == std::this_thread::get_id(), "GXWaitDrawDone requires the GX owner thread");
+   const BOOL enabled = OSDisableInterrupts();
+   struct Mask { BOOL enabled; ~Mask() { OSRestoreInterrupts(enabled); } } mask{enabled};
+-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
++#if defined(MSCHARGED_GLES)
++  constexpr std::chrono::seconds limit{60}; // a handheld's driver compiles shaders on slow cores
++#else
++  constexpr std::chrono::seconds limit{10};
++#endif
++  const auto deadline = std::chrono::steady_clock::now() + limit;
+   {
+     const gfx::phase_times::OwnerWait waiting{gfx::phase_times::OwnerDoneWait};
+     while (!sDrawDone) {

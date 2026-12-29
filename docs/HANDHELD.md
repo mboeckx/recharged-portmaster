@@ -1,0 +1,86 @@
+# Recharged on RK3326 handhelds (PortMaster)
+
+Made for the GKD Pixel 2 (RK3326, 1 GB of memory, 640x480, no analog sticks)
+with [ZyperOS](https://github.com/tarikbc/ZyperOS). It draws with OpenGL ES 3.1
+through Mesa's Panfrost driver. **It has not yet run on a device**: see
+[What is tested](#what-is-tested).
+
+## Install
+
+1. Copy `strikerscharged.zip` as it is to `Roms/Ports` on the SD card and open
+   PortMaster once: it installs the port. (Or unpack it there: it holds
+   `Mario Strikers Charged.sh` and the folder `strikerscharged`.)
+2. Copy your own disc image of Mario Strikers Charged to
+   `Roms/Ports/strikerscharged/game/` (ISO, WBFS or RVZ; the releases are those
+   of [INSTALL.md](INSTALL.md)). ISO and WBFS cost the processor less than RVZ.
+   A FAT32 card takes no file above 4 GB: use WBFS or RVZ there.
+3. Refresh the game list and start Mario Strikers Charged from Ports.
+
+The first start compiles the graphics programs and takes longer; they are kept
+for later starts. No game data is included.
+
+## Controls
+
+| Button | In a match | In menus |
+| --- | --- | --- |
+| D-pad | Move, and aim | Move the pointer |
+| A | Pass, switch player | Confirm |
+| B or R2 | Shoot, clear | Back |
+| X | Use item, super ability | |
+| Y | Big hit | |
+| L2 | Chip, lob pass, lob shot | |
+| L1 | Switch items | Page left (-) |
+| R1 | Deke or slide tackle, the way the D-pad is held | Page right (+) |
+| START | Pause | |
+| SELECT | Recharged's menu | |
+| SELECT + START | Close the game | Close the game |
+
+There is no motion: Y and L1 stand for shaking the Remote and the Nunchuk. The
+stick tilt and the pointer start slowly and reach full speed after a third of a
+second, so a tap makes a small step. ZyperOS keeps the FUNCTION button for
+itself. A controller with sticks plays as on PC. All buttons can be changed in
+Recharged's menu.
+
+## The look, and settings
+
+Recharged's menu (SELECT), page Display, or `recharged.ini`:
+
+| Setting | On |
+| --- | --- |
+| `cel_shading` | Light falls in four flat steps |
+| `outlines` | A dark line around each character |
+| `simple_textures` | World textures at 64 pixels, characters' at 128; menus, text and films stay sharp |
+
+All three are on. If it runs slowly, try `outlines = false` first (every
+character is drawn twice for it) and `frame_rate = 30`.
+
+`log.txt` and `logs/recharged.log` in the port's folder say what went wrong.
+
+## Build
+
+On Ubuntu 24.04 with clang, LLVM's tools, ninja, Rust's `aarch64-unknown-linux-gnu`
+target, an AArch64 GCC and CMake 3.30 or newer (3.28 links libraries twice):
+
+```sh
+tools/handheld_sysroot.sh build/arm64-sysroot
+export MSCHARGED_ARM64_SYSROOT=$PWD/build/arm64-sysroot
+cmake --preset handheld-arm64
+cmake --build --preset handheld-arm64
+python3 tools/package_build.py --portmaster --build-dir build/handheld-arm64 --output-dir dist
+```
+
+The preset `handheld` builds the same program for the PC, to test on.
+`src/platform/gles` implements the WebGPU calls Aurora makes, in place of Dawn;
+the patches are `patches/aurora-gles` and `patches/sdl3on2-gles`. The program
+uses the system's SDL2, which turns the panel and knows the buttons.
+
+## What is tested
+
+On a PC, with Mesa's software OpenGL ES:
+
+- `mscharged-gx-check` draws its scenes, also with `--cel-simple`, and
+  `--pipelines` compiles the 656 recorded graphics states of the game.
+- `stickless_pad_tests` plays a virtual pad without sticks through SDL and the
+  Wii Remote layer, and checks each button of the match controls above.
+
+Not tested: a match, frame rate and memory use on the device.

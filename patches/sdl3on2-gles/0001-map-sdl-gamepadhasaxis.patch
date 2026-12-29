@@ -1,0 +1,47 @@
+From: mscharged-port
+Subject: Map SDL_GamepadHasAxis
+Upstream-base: fbe120f5020f8bdcb9cbf5ae28d9859b29781119
+Classification: Linux handheld host (GLES layer). Apply after patches/sdl3on2.
+
+A handheld's pad without sticks steers with its D-pad (src/platform/desktop_wpad.cpp).
+
+diff --git a/include/SDL3/SDL.h b/include/SDL3/SDL.h
+index f072792..1284a54 100644
+--- a/include/SDL3/SDL.h
++++ b/include/SDL3/SDL.h
+@@ -1120,6 +1120,7 @@ enum {
+ #define SDL_SetGamepadPlayerIndex S3_SetGamepadPlayerIndex
+ #define SDL_GetGamepadPowerInfo S3_GetGamepadPowerInfo
+ #define SDL_GetGamepadAxis S3_GetGamepadAxis
++#define SDL_GamepadHasAxis S3_GamepadHasAxis
+ #define SDL_GetGamepadButton S3_GetGamepadButton
+ #define SDL_GetGamepadButtonFromString S3_GetGamepadButtonFromString
+ #define SDL_GetGamepadAxisFromString S3_GetGamepadAxisFromString
+diff --git a/include/SDL3/s3_defs.h b/include/SDL3/s3_defs.h
+index dd41848..30816f9 100644
+--- a/include/SDL3/s3_defs.h
++++ b/include/SDL3/s3_defs.h
+@@ -882,6 +882,7 @@ extern int S3_GetGamepadPlayerIndexForID(S3_JoystickID instance_id);
+ extern bool S3_SetGamepadPlayerIndex(S3_Gamepad* gamepad, int player_index);
+ extern S3_PowerState S3_GetGamepadPowerInfo(S3_Gamepad* gamepad, int* percent);
+ extern Sint16 S3_GetGamepadAxis(S3_Gamepad* gamepad, S3_GamepadAxis axis);
++extern bool S3_GamepadHasAxis(S3_Gamepad* gamepad, S3_GamepadAxis axis);
+ extern bool S3_GetGamepadButton(S3_Gamepad* gamepad, S3_GamepadButton button);
+ extern S3_GamepadButton S3_GetGamepadButtonFromString(const char* str);
+ extern S3_GamepadAxis S3_GetGamepadAxisFromString(const char* str);
+diff --git a/src/s3_gamepad.c b/src/s3_gamepad.c
+index 7ff9de2..b8b43c4 100644
+--- a/src/s3_gamepad.c
++++ b/src/s3_gamepad.c
+@@ -588,6 +588,11 @@ S3_PowerState S3_PlatformGetGamepadPowerInfo(S3_Gamepad* gamepad, int* percent)
+     return S3_PlatformGetJoystickPowerInfo(S3_PlatformGetGamepadJoystick(gamepad), percent);
+ }
+ 
++bool S3_GamepadHasAxis(S3_Gamepad* gamepad, S3_GamepadAxis axis)
++{
++    return gamepad != NULL && SDL_GameControllerHasAxis(S3_UnwrapGamepad(gamepad), (SDL_GameControllerAxis)axis);
++}
++
+ Sint16 S3_PlatformGetGamepadAxis(S3_Gamepad* gamepad, S3_GamepadAxis axis)
+ {
+     if (gamepad == NULL) {

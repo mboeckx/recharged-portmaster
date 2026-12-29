@@ -1,0 +1,412 @@
+From: mscharged-port
+Subject: Draw a cel look with outlines, and simpler textures
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+GX_AURORA_SET_CEL brackets a character's display list: its light falls in
+steps, and the same vertices are drawn once more as a dark rim, the faces that
+look away pushed out along their normals. Textures with mipmaps can start at a
+smaller one. All three are off until the host asks (aurora/gfx.h).
+
+diff --git a/include/aurora/gfx.h b/include/aurora/gfx.h
+index b8458b0..77df4d9 100644
+--- a/include/aurora/gfx.h
++++ b/include/aurora/gfx.h
+@@ -58,6 +58,15 @@ typedef struct {
+ } AuroraGXPhaseTimes;
+ 
+ void aurora_set_gx_phase_timing(bool enabled);
++
++// Cel look, any time: characters lit in steps, and outlines around them
++// (AuroraGXSetCel). Off by default.
++void aurora_set_cel_look(bool shading, bool outlines);
++// Simpler textures, for those uploaded from now on: a texture with mipmaps
++// starts at the first of them no larger than this many pixels on its longer
++// side; characters' may be larger than the rest. 0: every texture as it is.
++// Textures without mipmaps (menus, fonts, movies) always stay as they are.
++void aurora_set_texture_limit(uint32_t world, uint32_t characters);
+ void aurora_get_gx_phase_times(AuroraGXPhaseTimes* times);
+ 
+ void aurora_enable_vsync(bool enabled);
+diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
+index d6f9076..6564099 100644
+--- a/include/dolphin/gx/GXAurora.h
++++ b/include/dolphin/gx/GXAurora.h
+@@ -92,6 +92,9 @@ extern "C" {
+  */
+ #define GX_AURORA_DRAW_SIZED 0x0040
+ 
++// Cel look of the draws that follow (AuroraGXSetCel): u8 mode.
++#define GX_AURORA_SET_CEL 0x003C
++
+ /**
+  * Draw pre-merged triangles with a prebuilt index buffer, as written by the display
+  * list optimizer (aurora::gx::dl::optimize). Must be followed by a u8 draw opcode
+@@ -158,6 +161,19 @@ u64 AuroraGXBeginDrawReceipt(void);
+ void AuroraGXEndDrawReceipt(void);
+ bool AuroraGXWasDrawEncoded(u64 tag);
+ 
++/**
++ * Cel look (aurora_set_cel_look), for lit triangles such as a character's:
++ * GX_AURORA_CEL_SHADED: the draws that follow light in steps.
++ * GX_AURORA_CEL_OUTLINE: draws an outline around everything drawn since
++ * GX_AURORA_CEL_SHADED (within one display list), and ends it. While pipelines
++ * are collected it is the outline's own pipeline state.
++ * GX_AURORA_CEL_OFF: ordinary draws.
++ */
++#define GX_AURORA_CEL_OFF 0
++#define GX_AURORA_CEL_SHADED 1
++#define GX_AURORA_CEL_OUTLINE 2
++void AuroraGXSetCel(u8 mode);
++
+ /**
+  * Sets the actual render viewport in native framebuffer coordinates.
+  * Overrides the automatically scaled values set by the logical GXSetViewport.
+diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
+index 1832b5e..699cf4f 100644
+--- a/lib/dolphin/gx/GXAurora.cpp
++++ b/lib/dolphin/gx/GXAurora.cpp
+@@ -76,6 +76,11 @@ bool AuroraGXWasDrawEncoded(u64 tag) {
+   return tag != 0 && aurora::gx::lastEncodedDrawReceipt.load(std::memory_order_acquire) == tag;
+ }
+ 
++void AuroraGXSetCel(u8 mode) {
++  GX_WRITE_AURORA(GX_AURORA_SET_CEL);
++  GX_WRITE_U8(mode);
++}
++
+ void AuroraGXSync() {
+   if (aurora::gx::pipeline_collection_active()) { aurora::gx::fail_pipeline_collection(); return; }
+   GXFlush();
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index 55dc190..7f87e83 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -995,6 +995,16 @@ float calculate_fps() noexcept {
+ 
+ const AuroraStats* aurora_get_stats() { return &aurora::gfx::detail::resources().stats; }
+ 
++void aurora_set_cel_look(bool shading, bool outlines) {
++  aurora::gx::g_celShading.store(shading, std::memory_order_relaxed);
++  aurora::gx::g_celOutlines.store(outlines, std::memory_order_relaxed);
++}
++
++void aurora_set_texture_limit(uint32_t world, uint32_t characters) {
++  aurora::gx::g_textureLimit.store(world, std::memory_order_relaxed);
++  aurora::gx::g_characterTextureLimit.store(characters, std::memory_order_relaxed);
++}
++
+ void aurora_set_gx_phase_timing(bool enabled) {
+   aurora::gfx::phase_times::g_enabled.store(enabled, std::memory_order_relaxed);
+ }
+diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
+index 92f30d3..04fdf28 100644
+--- a/lib/gx/command_processor.cpp
++++ b/lib/gx/command_processor.cpp
+@@ -198,6 +198,18 @@ struct DrawCache {
+   GXVtxFmt lastDrawFmt = GX_MAX_VTXFMT;
+ };
+ DrawCache sDrawCache;
++
++// The draws since GX_AURORA_CEL_SHADED, whose outline follows them. The last
++// one may still grow (draw_prim merges into it), so it joins once another
++// starts or the outline is asked for.
++std::vector<DrawData> sCelDraws;
++bool sCelDrawOpen = false;
++void close_cel_draw() noexcept {
++  if (!sCelDrawOpen) return;
++  sCelDrawOpen = false;
++  if (const auto* last = gfx::get_last_draw_command<DrawData>()) sCelDraws.push_back(*last);
++}
++void push_cel_outlines() noexcept;
+ u64 sUniformCoPlanarGeneration = 0;
+ // Triangle index lists already staged in the current packet, by primitive and
+ // vertex count; an unmerged draw's list depends on nothing else.
+@@ -732,6 +744,11 @@ static void push_gx_draw(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, gfx::Rang
+     debug::draw_dump_draw(prim, vtxCount, cache.config, cache.shaderInfo);
+   }
+   cache.lastDrawFmt = fmt;
++  if (state.cel == GX_AURORA_CEL_SHADED && prim != GX_LINES && prim != GX_LINESTRIP && prim != GX_POINTS &&
++      state.vtxDesc[GX_VA_NRM] != GX_NONE && state.colorUpdate) {
++    close_cel_draw();
++    sCelDrawOpen = true;
++  }
+   gfx::push_draw_command(DrawData{
+       .pipeline = cache.pipelineRef,
+       .bindGroups = cache.bindGroups,
+@@ -747,6 +764,35 @@ static void push_gx_draw(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, gfx::Rang
+   });
+ }
+ 
++namespace {
++void push_cel_outlines() noexcept {
++  close_cel_draw();
++  if (sCelDraws.empty()) return;
++  if (g_celOutlines.load(std::memory_order_relaxed)) {
++    auto& state = g_gxState;
++    state.cel = GX_AURORA_CEL_OUTLINE;
++    // One vertex layout and set of matrices for all of them: they come from
++    // one display list.
++    PipelineConfig config{};
++    ShaderInfo info{};
++    populate_pipeline_config(config, GX_TRIANGLES, sDrawCache.fmt, &info);
++    const auto pipeline = gfx::pipeline_ref(config);
++    const auto uniform = build_uniform(info);
++    for (auto draw : sCelDraws) {
++      draw.pipeline = pipeline;
++      draw.bindGroups = {};
++      draw.uniformRange = uniform;
++      draw.dstAlpha = UINT32_MAX;
++      draw.immediateData.drawFlags = state.arrayLeMask;
++      gfx::push_draw_command(draw);
++    }
++    // The next draw must not merge into an outline.
++    state.dirty |= DirtyPipeline;
++  }
++  sCelDraws.clear();
++}
++} // namespace
++
+ static void handle_draw_unmerged(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, gfx::Range vertRange) noexcept {
+   ZoneScoped;
+   u32 numIndices = 0;
+@@ -1068,6 +1114,19 @@ void handle_aurora(ByteReader& reader) noexcept {
+         push_gx_draw(prim, fmt, vtxCount, vertRange, idxRange, indexCount);
+       }
+     }
++  } else if (subCmd == GX_AURORA_SET_CEL) {
++    const u8 mode = reader.read<u8>();
++    if (mode == GX_AURORA_CEL_SHADED) {
++      sCelDraws.clear();
++      sCelDrawOpen = false;
++      g_gxState.cel = mode;
++    } else {
++      if (mode == GX_AURORA_CEL_OUTLINE) push_cel_outlines();
++      sCelDraws.clear();
++      sCelDrawOpen = false;
++      g_gxState.cel = GX_AURORA_CEL_OFF;
++    }
++    g_gxState.dirty |= DirtyPipeline;
+   } else if (subCmd == GX_AURORA_DEBUG_GROUP_PUSH) {
+     auto label = reader.read_string();
+     gfx::push_debug_group(std::move(label));
+diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
+index d488eff..806e282 100644
+--- a/lib/gx/gx.cpp
++++ b/lib/gx/gx.cpp
+@@ -532,7 +532,22 @@ void populate_pipeline_config(PipelineConfig& config, const GXState& state, bool
+     config.shaderConfig.tcgs[i] = state.tcgs[i];
+   }
+   canonicalize_identity_texgens(config.shaderConfig);
+-  if (state.alphaCompare) {
++  // The outline (AuroraGXSetCel) is the draw's silhouette in one dark colour:
++  // no stage, texture or light of the draw's own reaches its key.
++  const bool outline = state.cel == GX_AURORA_CEL_OUTLINE;
++  if (outline) {
++    config.shaderConfig.cel = GX_AURORA_CEL_OUTLINE;
++    config.shaderConfig.coPlanar = false;
++    config.shaderConfig.tevSwapTable = ShaderConfig{}.tevSwapTable;
++    config.shaderConfig.tevStages = {};
++    config.shaderConfig.tevStageCount = 1;
++    config.shaderConfig.tevStages[0].colorPass = {GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO};
++    config.shaderConfig.tevStages[0].alphaPass = {GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO};
++    config.shaderConfig.indStages = {};
++    config.shaderConfig.numIndStages = 0;
++    config.shaderConfig.colorChannels = {};
++    config.shaderConfig.tcgs = {};
++  } else if (state.alphaCompare) {
+     config.shaderConfig.alphaCompare = state.alphaCompare;
+   }
+   // Source material switches may retain inactive channel state and unused
+@@ -557,6 +572,31 @@ void populate_pipeline_config(PipelineConfig& config, const GXState& state, bool
+         alpha.c != GX_CA_KONST && alpha.d != GX_CA_KONST) stage.kaSel = GX_TEV_KASEL_8_8;
+   }
+   if (infoOut) *infoOut = info;
++  if (outline) {
++    // Only the faces that look away, pushed out along their normals
++    // (shader.cpp), so the model covers all of them but its rim.
++    config = {
++        .shaderConfig = config.shaderConfig,
++        .depthFunc = GX_LEQUAL,
++        .cullMode = state.cullMode == GX_CULL_FRONT ? GX_CULL_BACK : GX_CULL_FRONT,
++        .blendMode = GX_BM_NONE,
++        .blendFacSrc = GX_BL_ONE,
++        .blendFacDst = GX_BL_ZERO,
++        .blendOp = GX_LO_COPY,
++        .dstAlpha = UINT32_MAX,
++        .depthCompare = true,
++        .depthUpdate = true,
++        .alphaUpdate = false,
++        .colorUpdate = true,
++    };
++    return;
++  }
++  if (state.cel == GX_AURORA_CEL_SHADED && state.colorUpdate && g_celShading.load(std::memory_order_relaxed) &&
++      config.shaderConfig.lineMode == 0 &&
++      (config.shaderConfig.colorChannels[GX_COLOR0].lightingEnabled ||
++       config.shaderConfig.colorChannels[GX_COLOR1].lightingEnabled)) {
++    config.shaderConfig.cel = GX_AURORA_CEL_SHADED;
++  }
+   const auto cullMode = config.shaderConfig.lineMode == 0 ? state.cullMode : GX_CULL_NONE;
+   const auto [polygonOffset, polygonOffsetScale] = polygon_offset_for_cull_mode(state, cullMode);
+   const bool hasAlpha = efb_has_alpha(state.pixelFmt);
+diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
+index b2a8a5e..80ec0dd 100644
+--- a/lib/gx/gx.hpp
++++ b/lib/gx/gx.hpp
+@@ -13,6 +13,7 @@
+ #include <functional>
+ #include <memory>
+ #include <array>
++#include <atomic>
+ #include <cfloat>
+ 
+ #define M_PIF 3.14159265358979323846f
+@@ -385,6 +386,7 @@ struct GXState {
+   std::array<IndTexMtxInfo, MaxIndTexMtxs> indTexMtxs;
+   std::array<AttrArray, MaxVtxAttr> arrays;
+   u32 arrayLeMask = 0;
++  u8 cel = 0; // GX_AURORA_CEL_*
+   bool depthCompare = true;
+   bool depthUpdate = true;
+   bool colorUpdate = true;
+@@ -524,7 +526,7 @@ struct AttrConfig {
+ enum class DstAlphaMode : u8 { None, Replace, DualSource };
+ 
+ struct ShaderConfig {
+-  u8 reserved0 = 0; // fog type before v17; now per-draw state (DrawImmediateData::drawFlags)
++  u8 cel = 0; // GX_AURORA_CEL_*; fog type before v17, now per-draw state (DrawImmediateData::drawFlags)
+   u8 vtxStride = 0;
+   u8 lineMode : 2 = 0; // 1 = GX_LINES, 2 = GX_LINESTRIP, 3 = GX_POINTS
+   u8 reserved1 : 1 = 0; // fog range adjustment before v17
+@@ -548,6 +550,10 @@ static_assert(std::has_unique_object_representations_v<ShaderConfig>);
+ struct PipelineConfig;
+ struct PipelineOptions;
+ 
++// The cel look and simpler textures (aurora/gfx.h).
++inline std::atomic<bool> g_celShading{false}, g_celOutlines{false};
++inline std::atomic<u32> g_textureLimit{0}, g_characterTextureLimit{0};
++
+ struct GXBindGroups {
+   gfx::BindGroupRef textureBindGroup;
+ };
+diff --git a/lib/gx/pipeline_collection.cpp b/lib/gx/pipeline_collection.cpp
+index a1ef828..f6c6f22 100644
+--- a/lib/gx/pipeline_collection.cpp
++++ b/lib/gx/pipeline_collection.cpp
+@@ -104,6 +104,8 @@ void decode_extension(Reader& reader) {
+     reader.take(1 + 8 + 4 + 2 + 4 + 4);
+   } else if (command == GX_AURORA_DEBUG_GROUP_PUSH || command == GX_AURORA_DEBUG_MARKER_INSERT) {
+     reader.take(reader.read<u16>());
++  } else if (command == GX_AURORA_SET_CEL) {
++    g_gxState.cel = reader.read<u8>();
+   } else if (command == GX_AURORA_DEBUG_GROUP_POP) {
+     // Debug scopes never reach the actual recorder during collection.
+   } else {
+diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
+index 12eabbf..d14aeb3 100644
+--- a/lib/gx/shader.cpp
++++ b/lib/gx/shader.cpp
+@@ -1067,10 +1067,20 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+         "\n    let clip_base = select(clip_a, clip_b, use_b);"
+         "\n    out.pos = vec4f(clip_base.xy + offset_ndc * clip_base.w, clip_base.zw);";
+   }
++  const bool outline = config.cel == GX_AURORA_CEL_OUTLINE;
+   vtxXfrAttrsPre += fmt::format(
+       "\n    let nrm_tmp = vec4f({}, 0.0) * ubuf.nrm_mtx[in_pnmtxidx];"
+       "\n    let mv_nrm = select(nrm_tmp, normalize(nrm_tmp), dot(nrm_tmp, nrm_tmp) > 1e-10);",
+       vtx_attr(config, GX_VA_NRM));
++  if (outline) {
++    // Two pixels of a 480-line picture, wherever the character is.
++    vtxXfrAttrsPre +=
++        "\n    let rim = (vec4f(mv_nrm, 0.0) * ubuf.proj).xy * ubuf.render_viewport_size;"
++        "\n    let rim_length = length(rim);"
++        "\n    let rim_px = select(vec2f(0.0), rim / rim_length, rim_length > 1e-6) * "
++        "(ubuf.render_viewport_size.y * (2.0 / 480.0));"
++        "\n    out.pos = vec4f(out.pos.xy + rim_px * 2.0 / ubuf.render_viewport_size * out.pos.w, out.pos.zw);";
++  }
+   if constexpr (EnableNormalVisualization) {
+     vtxOutAttrs += fmt::format("\n    @location({}) nrm: vec3f,", vtxOutIdx++);
+     vtxXfrAttrsPre += "\n    out.nrm = mv_nrm;";
+@@ -1214,6 +1224,14 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+       vtxXfrAttrs += lighting_func(config, cc, i, false);
+       vtxXfrAttrs += lighting_func(config, cca, i, true);
+       fragmentFnPre += fmt::format("\n    var rast{0} = in.cc{0};", i);
++      if (config.cel == GX_AURORA_CEL_SHADED && cc.lightingEnabled) {
++        // The light in four steps, its hue kept.
++        fragmentFnPre += fmt::format(
++            "\n    let light{0} = clamp(max(rast{0}.r, max(rast{0}.g, rast{0}.b)), 0.0, 1.0);"
++            "\n    rast{0} = vec4f(min(rast{0}.rgb * ((min(floor(light{0} * 4.0), 3.0) + 0.7) * 0.25 / "
++            "max(light{0}, 0.02)), vec3f(1.0)), rast{0}.a);",
++            i);
++      }
+     }
+   }
+   for (int i = 0; i < info.sampledKColors.size(); ++i) {
+@@ -1640,6 +1658,10 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+     fragmentFn += "\n    prev = vec4f(in.nrm, prev.a);";
+   }
+ 
++  if (outline) {
++    fragmentFn = "\n    prev = vec4f(0.03, 0.03, 0.06, 1.0);";
++  }
++
+   if (dstAlphaMode == DstAlphaMode::Replace) {
+     // GX destination alpha is set via the blend constant
+     fragmentFn += "\n    prev.a = 1.0;";
+diff --git a/lib/gx/texture.cpp b/lib/gx/texture.cpp
+index 53a383a..c8a4ae8 100644
+--- a/lib/gx/texture.cpp
++++ b/lib/gx/texture.cpp
+@@ -593,6 +593,15 @@ void invalidate_replacement(uint64_t replacementId) noexcept {
+   }
+ }
+ 
++// How many of the texture's largest levels to leave out (aurora_set_texture_limit).
++static u32 skipped_mips(const GXTexObj_& obj) noexcept {
++  const u32 limit = (g_gxState.cel != 0 ? g_characterTextureLimit : g_textureLimit).load(std::memory_order_relaxed);
++  if (limit == 0) return 0;
++  u32 skip = 0;
++  while (skip + 1 < obj.mip_count() && std::max(obj.width() >> skip, obj.height() >> skip) > limit) ++skip;
++  return skip;
++}
++
+ gfx::TextureHandle resolve_static_texture(const GXTexObj_& obj) {
+   ZoneScoped;
+ 
+@@ -630,8 +639,11 @@ gfx::TextureHandle resolve_static_texture(const GXTexObj_& obj) {
+       const auto nameStr = "GX Static Texture";
+ #endif
+       const size_t sourceBytes = texture_source_size(obj.format(), obj.width(), obj.height(), obj.mip_count());
+-      handle = gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), obj.format(),
+-                                          {static_cast<const uint8_t*>(obj.data), sourceBytes}, false, nameStr);
++      const u32 skip = skipped_mips(obj);
++      const size_t skippedBytes = skip == 0 ? 0 : texture_source_size(obj.format(), obj.width(), obj.height(), skip);
++      handle = gfx::new_static_texture_2d(
++          std::max(obj.width() >> skip, 1u), std::max(obj.height() >> skip, 1u), obj.mip_count() - skip, obj.format(),
++          {static_cast<const uint8_t*>(obj.data) + skippedBytes, sourceBytes - skippedBytes}, false, nameStr);
+       ++s_stats.misses;
+       s_stats.uploadBytes += texture_handle_size(handle);
+       cache_content_texture(std::move(keys->contentKey), handle);
+@@ -678,13 +690,18 @@ gfx::TextureHandle resolve_static_palette_texture(const GXTexObj_& obj, const GX
+     if (!handle) {
+       const size_t textureBytes = texture_source_size(obj.format(), obj.width(), obj.height(), obj.mip_count());
+       const size_t tlutBytes = tlut_source_size(tlut.numEntries);
+-      auto converted = gfx::convert_texture_palette(obj.format(), obj.width(), obj.height(), obj.mip_count(),
+-                                                    {static_cast<const u8*>(obj.data), textureBytes}, tlut.format,
++      const u32 skip = skipped_mips(obj);
++      const size_t skippedBytes = skip == 0 ? 0 : texture_source_size(obj.format(), obj.width(), obj.height(), skip);
++      const u32 width = std::max(obj.width() >> skip, 1u), height = std::max(obj.height() >> skip, 1u);
++      const u32 mips = obj.mip_count() - skip;
++      auto converted = gfx::convert_texture_palette(obj.format(), width, height, mips,
++                                                    {static_cast<const u8*>(obj.data) + skippedBytes,
++                                                     textureBytes - skippedBytes}, tlut.format,
+                                                     tlut.numEntries, {static_cast<const u8*>(tlut.data), tlutBytes});
+       if (converted.data.empty()) {
+         return {};
+       }
+-      handle = gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), GX_TF_RGBA8_PC,
++      handle = gfx::new_static_texture_2d(width, height, mips, GX_TF_RGBA8_PC,
+                                           {converted.data.data(), converted.data.size()}, false,
+                                           "GX Static Palette Texture");
+       handle->hasArbitraryMips = converted.hasArbitraryMips;

@@ -54,7 +54,7 @@ function(mscharged_add_aurora_host)
 
     # All providers exist before Aurora configures. Prevent incidental downloads.
     set(FETCHCONTENT_FULLY_DISCONNECTED ON)
-    if(NINTENDO_SWITCH)
+    if(NINTENDO_SWITCH OR MSCHARGED_GLES)
         # sdl3on2 is the SDL3 here (cmake/SDL.cmake).
         set(AURORA_SDL3_PROVIDER system)
         set(SDL3_FOUND TRUE)
@@ -87,7 +87,7 @@ function(mscharged_add_aurora_host)
     if(TARGET aurora_mtx AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
         target_compile_options(aurora_mtx PRIVATE -ffp-contract=off)
     endif()
-    if(NINTENDO_SWITCH)
+    if(NINTENDO_SWITCH OR MSCHARGED_GLES)
         foreach(_aurora_target IN ITEMS aurora_core aurora_gx aurora_mtx aurora_os aurora_vi aurora_dvd)
             if(TARGET ${_aurora_target})
                 target_compile_options(${_aurora_target} PRIVATE -O3 -fomit-frame-pointer)

@@ -32,6 +32,16 @@ if(MSCHARGED_BUILD_GX_CHECK)
 endif()
 
 # Native SDK ownership/desktop raw transport, without a game input manager.
+# A handheld's pad without sticks; built on its own (BUILD_TESTING is off there).
+if(MSCHARGED_GLES)
+    add_executable(stickless_pad_tests EXCLUDE_FROM_ALL tests/stickless_pad.cpp)
+    target_compile_features(stickless_pad_tests PRIVATE cxx_std_20)
+    target_compile_definitions(stickless_pad_tests PRIVATE MSCHARGED_NATIVE=1 TARGET_PC=1 AURORA_WII_CLOCK=1)
+    target_include_directories(stickless_pad_tests PRIVATE
+        "${MSCHARGED_PREPARED}/include" "${MSCHARGED_PREPARED}/libs/RVL_SDK/include")
+    target_link_libraries(stickless_pad_tests PRIVATE charged_native_hardware_owner)
+endif()
+
 # The explicit desktop profile composes with the existing movie AI owner.
 if(BUILD_TESTING)
     include(cmake/MovieHardware.cmake)

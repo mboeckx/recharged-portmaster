@@ -139,7 +139,7 @@ def series_inputs(directory: Path, label: str, commit: str, prefix: str = ""):
     return patches, sha(series)
 
 
-LAYERS = ("switch",)
+LAYERS = ("switch", "gles")
 
 
 def patch_inputs(root: Path, name: str, commit: str, layers=(), extra_series=()):
@@ -440,7 +440,7 @@ def main():
     parser.add_argument("--format-config", type=Path, help="Formatting definition (default: tools/formatting/prepared-sources.clang-format)")
     parser.add_argument("--format-jobs", type=int, help="Parallel formatting processes (default: CPU count)")
     parser.add_argument("--layer", action="append", dest="layers", default=[], choices=LAYERS,
-                        help="Also apply the platform layer patches/<dependency>-<layer> (switch); repeat for each")
+                        help="Also apply the platform layer patches/<dependency>-<layer> (switch, gles); repeat for each")
     parser.add_argument("--extra-series", action="append", dest="extra_series", default=[], type=Path, metavar="DIR",
                         help="Also apply the patch series in DIR (its own base and series files) after the "
                              "dependency's series, for a local experiment; repeat for each, applied in order")

@@ -185,6 +185,17 @@ extern std::atomic<bool> g_switchFrameLogging;
 #include "net/so_resolve.h"
 #endif
 namespace aurora { extern AuroraConfig g_config; }
+#if defined(MSCHARGED_GLES)
+namespace {
+// [display] cel_shading, outlines and simple_textures. The characters keep
+// twice the texture size of the rest: their faces are what one looks at.
+void ApplyHandheldLook(const mscharged::Settings& settings)
+{
+    aurora_set_cel_look(settings.cel_shading,settings.outlines);
+    aurora_set_texture_limit(settings.simple_textures?64u:0u,settings.simple_textures?128u:0u);
+}
+}
+#endif
 extern "C" bool __OSInitSTM();
 // Whole original OSRtc software/cache owner, linked once into the host.
 extern "C" void __OSInitSram();
@@ -1278,6 +1289,9 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // Warm the actual selected GPU/backend before any original module
         // constructors, clocks or input/audio owners. The helper pumps resize
         // events before preparing the final targets and keeps the window live.
+#if defined(MSCHARGED_GLES)
+        ApplyHandheldLook(launch.settings);
+#endif
         bool graphicsPrepared=false;
         try {
             graphicsPrepared=mscharged::runtime::PrepareGraphicsForGame(
@@ -1745,7 +1759,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // they help only replays, so only a program that plays one starts them.
         // RECHARGED_PARALLEL_POSE=0 turns them off.
         std::unique_ptr<mscharged::runtime::ParallelJobs> parallelJobs;
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
         {
             const auto configureJobs=reinterpret_cast<ChargedConfigureParallelJobsFunction>(
                 mscharged::platform::FindNativeModuleSymbol(module,"charged_configure_parallel_jobs"));
@@ -1754,7 +1768,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
             if(configureJobs && workers && !(setting && std::strcmp(setting,"0")==0)) {
                 parallelJobs=std::make_unique<mscharged::runtime::ParallelJobs>(workers);
                 configureJobs(parallelJobs->Table());
-                std::fprintf(stderr,"Switch: parallel character posing enabled on %u worker threads\n",workers);
+                std::fprintf(stderr,"Parallel character posing enabled on %u worker threads\n",workers);
             }
         }
 #else
@@ -2544,7 +2558,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 if(!challengeSound) challengeSound.emplace();
                 challengeSound->Play(float(launch.settings.master_volume)/100.0f);
             }
-#if !defined(__SWITCH__) // no window to flash on the Switch
+#if !defined(MSCHARGED_SDL3ON2) // no window to flash on the Switch and handhelds
             if(host.window && !(SDL_GetWindowFlags(host.window)&SDL_WINDOW_INPUT_FOCUS))
                 SDL_FlashWindow(host.window,SDL_FLASH_UNTIL_FOCUSED);
 #endif
@@ -3981,6 +3995,11 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 if(launch.settings.fps_overlay_corner==mscharged::overlay::kPerformanceCorners[n])
                     settings.performance_corner=int(n);
             settings.performance_mode=launch.settings.performance_mode;
+#if defined(MSCHARGED_GLES)
+            settings.cel_shading=launch.settings.cel_shading;
+            settings.outlines=launch.settings.outlines;
+            settings.simple_textures=launch.settings.simple_textures;
+#endif
             settings.picture_style=launch.settings.picture=="soft" ? 1 : 0;
             settings.sharp=launch.settings.picture!="clean";
             settings.upscaling_shown=nativeSend && renderResolution!="window";
@@ -4244,6 +4263,23 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                     +" from the next match (Settings)");
                 save=[on](mscharged::Settings& s) { s.performance_mode=on; };
                 break;
+#if defined(MSCHARGED_GLES)
+            case GameSetting::CelShading:
+                launch.settings.cel_shading=on;
+                ApplyHandheldLook(launch.settings);
+                save=[on](mscharged::Settings& s) { s.cel_shading=on; };
+                break;
+            case GameSetting::Outlines:
+                launch.settings.outlines=on;
+                ApplyHandheldLook(launch.settings);
+                save=[on](mscharged::Settings& s) { s.outlines=on; };
+                break;
+            case GameSetting::SimpleTextures:
+                launch.settings.simple_textures=on;
+                ApplyHandheldLook(launch.settings);
+                save=[on](mscharged::Settings& s) { s.simple_textures=on; };
+                break;
+#endif
             case GameSetting::PictureStyle:
             case GameSetting::Upscaling:
             case GameSetting::TvBorder: {
@@ -7543,7 +7579,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 const auto statusButton=[&] { return inWindow(hostOverlay->StatusActionArea()); };
                 bool hover=false;
                 int sideHover=-1;
-#if !defined(__SWITCH__) // no mouse there (and sdl3on2 has no SDL_GetMouseFocus)
+#if !defined(MSCHARGED_SDL3ON2) // no mouse there (and sdl3on2 has no SDL_GetMouseFocus)
                 if(const auto button=statusButton(); button && SDL_GetMouseFocus()==host.window) {
                     float mouseX=0,mouseY=0;
                     SDL_GetMouseState(&mouseX,&mouseY);
@@ -7579,7 +7615,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                     else if(within(statusArea,press)) (friendBoxShown ? sStatusFriends : sStatusCancels).fetch_add(1);
                 }
 #endif
-#if defined(MSCHARGED_HAS_ONLINE_SERVER_OVERRIDE) && !defined(__SWITCH__)
+#if defined(MSCHARGED_HAS_ONLINE_SERVER_OVERRIDE) && !defined(MSCHARGED_SDL3ON2)
                 // WATCH AGAIN and EXIT light up as the mouse moves over them
                 // (the arrows and the controllers light them too).
                 if(watchEnd.up && SDL_GetMouseFocus()==host.window) {

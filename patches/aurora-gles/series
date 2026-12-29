@@ -1,0 +1,7 @@
+0001-draw-through-the-gles-backend-on-sdl2s-window.patch
+0002-run-imgui-without-sdl-on-handhelds.patch
+0003-read-vertices-from-textures.patch
+0004-take-the-switchs-cpu-optimizations.patch
+0005-use-less-memory-on-handhelds.patch
+0006-draw-a-cel-look-with-outlines-and-simpler-textures.patch
+0007-give-a-handhelds-gpu-longer-before-a-wait-fails.patch

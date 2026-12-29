@@ -7,7 +7,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WiimoteScan.cmake")
 # Owner servicing is explicit; no alternate pad manager or device readiness.
 add_library(charged_native_wpad STATIC EXCLUDE_FROM_ALL
     src/platform/wpad_sdl.cpp src/platform/wiimote_hid.cpp src/platform/os_version.cpp)
-if(NOT NINTENDO_SWITCH)
+if(NOT NINTENDO_SWITCH AND NOT MSCHARGED_GLES)
     target_sources(charged_native_wpad PRIVATE src/platform/controller_updates.cpp)
 endif()
 add_dependencies(charged_native_wpad verify_prepared)

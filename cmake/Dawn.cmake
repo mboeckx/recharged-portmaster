@@ -8,19 +8,35 @@ set(MSCHARGED_DAWN_NESTED
     # The shared patch series also patches this generator on Metal builds.
     # Its source must be exported even when the SPIR-V backend is disabled.
     third_party/spirv-tools/src)
-if(NOT APPLE AND NOT NINTENDO_SWITCH)
+if(NOT APPLE AND NOT NINTENDO_SWITCH AND NOT MSCHARGED_GLES)
     list(APPEND MSCHARGED_DAWN_NESTED
         third_party/vulkan-headers/src
         third_party/vulkan-utility-libraries/src)
 endif()
+# Dawn takes these three from elsewhere when told to (DAWN_<name>_DIR): their
+# submodules are on Chromium's own host, which not every network reaches.
+foreach(entry IN ITEMS ABSEIL=abseil-cpp JINJA2=jinja2 MARKUPSAFE=markupsafe)
+    string(REPLACE "=" ";" entry "${entry}")
+    list(GET entry 0 _variable)
+    list(GET entry 1 _module)
+    if(DAWN_${_variable}_DIR)
+        list(REMOVE_ITEM MSCHARGED_DAWN_NESTED "third_party/${_module}")
+    endif()
+endforeach()
 mscharged_prepare_dependency(dawn MSCHARGED_DAWN_PREPARED ${MSCHARGED_DAWN_NESTED})
 if(NINTENDO_SWITCH)
     mscharged_prepare_dependency(spirv-cross MSCHARGED_SPIRV_CROSS_PREPARED)
     mscharged_prepare_dependency(uam MSCHARGED_UAM_PREPARED)
+elseif(MSCHARGED_GLES)
+    mscharged_prepare_dependency(spirv-cross MSCHARGED_SPIRV_CROSS_PREPARED)
 endif()
 # Use Dawn's own Abseil pin for both Dawn and Aurora in this build. The separate
 # host-only presets keep their existing direct Abseil provider.
-set(MSCHARGED_ABSEIL_PREPARED "${MSCHARGED_DAWN_PREPARED}/third_party/abseil-cpp")
+if(DAWN_ABSEIL_DIR)
+    set(MSCHARGED_ABSEIL_PREPARED "${DAWN_ABSEIL_DIR}")
+else()
+    set(MSCHARGED_ABSEIL_PREPARED "${MSCHARGED_DAWN_PREPARED}/third_party/abseil-cpp")
+endif()
 
 if(APPLE)
     # Dawn configures its Objective-C++ Metal sources before Aurora.
@@ -46,6 +62,16 @@ function(mscharged_add_dawn)
         # DAWN_BUILD_MONOLITHIC_LIBRARY OFF), SPIRV-Cross (SPIR-V->GLSL 460) and
         # localized vendored uam (GLSL->DKSH).
         set(DAWN_PLATFORM_SWITCH ON)
+        set(DAWN_USE_WAYLAND OFF)
+        set(DAWN_USE_X11 OFF)
+        set(DAWN_ENABLE_VULKAN OFF)
+        set(DAWN_ENABLE_METAL OFF)
+        set(DAWN_ENABLE_NULL ON)
+        set(DAWN_ENABLE_SPIRV_VALIDATION OFF)
+        set(DAWN_BUILD_MONOLITHIC_LIBRARY OFF)
+    elseif(MSCHARGED_GLES)
+        # As for the Switch: Tint and the WebGPU headers from Dawn, and our own
+        # backend (src/platform/gles) in place of its drivers.
         set(DAWN_USE_WAYLAND OFF)
         set(DAWN_USE_X11 OFF)
         set(DAWN_ENABLE_VULKAN OFF)
@@ -99,7 +125,7 @@ function(mscharged_add_dawn)
     set(TINT_BUILD_HLSL_WRITER ${DAWN_ENABLE_D3D12})
     set(TINT_BUILD_MSL_WRITER ${DAWN_ENABLE_METAL})
     set(TINT_BUILD_SPV_READER OFF)
-    if(NINTENDO_SWITCH)
+    if(NINTENDO_SWITCH OR MSCHARGED_GLES)
         set(TINT_BUILD_SPV_WRITER ON)
         set(TINT_BUILD_WGSL_WRITER OFF)
     else()
@@ -115,7 +141,7 @@ function(mscharged_add_dawn)
         # runtime-copy dependency. Normal game builds need the same DLLs.
         add_dependencies(webgpu_dawn copy_d3dcompiler_dll)
     endif()
-    if(NINTENDO_SWITCH)
+    if(NINTENDO_SWITCH OR MSCHARGED_GLES)
         set(SPIRV_CROSS_CLI OFF)
         set(SPIRV_CROSS_ENABLE_TESTS OFF)
         set(SPIRV_CROSS_ENABLE_HLSL OFF)
@@ -128,7 +154,8 @@ function(mscharged_add_dawn)
         add_subdirectory("${MSCHARGED_SPIRV_CROSS_PREPARED}" "${CMAKE_CURRENT_BINARY_DIR}/extern/spirv-cross" EXCLUDE_FROM_ALL)
         add_dependencies(spirv-cross-core verify_spirv-cross)
         add_dependencies(spirv-cross-glsl verify_spirv-cross)
-
+    endif()
+    if(NINTENDO_SWITCH)
         add_subdirectory("${MSCHARGED_UAM_PREPARED}" "${CMAKE_CURRENT_BINARY_DIR}/extern/uam" EXCLUDE_FROM_ALL)
         add_dependencies(uamlib verify_uam)
         set(_dk_bin "$ENV{DEVKITPRO}/devkitA64/bin")
@@ -168,6 +195,22 @@ function(mscharged_add_dawn)
             tint_api tint_api_helpers tint_lang_wgsl_reader tint_lang_spirv_writer spirv-cross-glsl)
 
         # Expose Vulkan-like WebGPU backend enabled to Aurora without Dawn's Vulkan driver.
+        set(DAWN_ENABLE_VULKAN ON)
+        set(DAWN_ENABLE_NULL OFF)
+    elseif(MSCHARGED_GLES)
+        set(_gles "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/gles")
+        add_library(webgpu_dawn STATIC "${_gles}/gl_api.cpp" "${_gles}/gl_shader.cpp" "${_gles}/gl_device.cpp"
+            "${_gles}/gl_pipeline.cpp" "${_gles}/gl_commands.cpp" "${_gles}/gl_wgpu_c_api.cpp")
+        add_library(dawn::webgpu_dawn ALIAS webgpu_dawn)
+        target_compile_features(webgpu_dawn PRIVATE cxx_std_20)
+        target_compile_options(webgpu_dawn PRIVATE -O2 -Wall -Wextra)
+        target_include_directories(webgpu_dawn PUBLIC "${_gles}")
+        target_include_directories(webgpu_dawn SYSTEM PRIVATE "${MSCHARGED_DAWN_PREPARED}"
+            "${MSCHARGED_SPIRV_CROSS_PREPARED}")
+        target_link_libraries(webgpu_dawn PUBLIC dawn::dawncpp_headers SDL2::SDL2)
+        target_link_libraries(webgpu_dawn PRIVATE ${CMAKE_DL_LIBS}
+            tint_api tint_api_helpers tint_lang_wgsl_reader tint_lang_spirv_writer spirv-cross-glsl)
+        # Aurora picks its Vulkan path, whose WebGPU this backend speaks.
         set(DAWN_ENABLE_VULKAN ON)
         set(DAWN_ENABLE_NULL OFF)
     endif()

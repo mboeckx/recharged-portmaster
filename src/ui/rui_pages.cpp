@@ -251,6 +251,14 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
             actions.setting = GameSettingChange{GameSetting::Upscaling, *sharp ? 1 : 0};
     SettingSwitch(list, actions, T("menus.display.performance_mode"), settings.performance_mode,
                   GameSetting::PerformanceMode, T("menus.display.performance_mode_about"));
+#if defined(MSCHARGED_GLES)
+    SettingSwitch(list, actions, T("menus.display.cel_shading"), settings.cel_shading, GameSetting::CelShading,
+                  T("menus.display.cel_shading_about"));
+    SettingSwitch(list, actions, T("menus.display.outlines"), settings.outlines, GameSetting::Outlines,
+                  T("menus.display.outlines_about"));
+    SettingSwitch(list, actions, T("menus.display.simple_textures"), settings.simple_textures,
+                  GameSetting::SimpleTextures, T("menus.display.simple_textures_about"));
+#endif
 
     list.Caption(T("menus.display.motion"));
     SettingSwitch(list, actions, T("menus.display.vsync"), settings.vsync, GameSetting::VSync,
@@ -1494,7 +1502,7 @@ void DrawFriends(const PageModel& model, PageState& state, List& list, PageActio
     list.KeepLitBelow();
     list.Caption(T("menus.friends.friends"));
     DrawSection(model, list, actions, Id::Friends);
-#if !defined(__SWITCH__) // a name is typed on a keyboard
+#if !defined(__SWITCH__) && !defined(MSCHARGED_GLES) // a name is typed on a keyboard
     if (list.Plate(T("menus.party.add_friend")))
     {
         actions.open = PageId::FindPlayer;

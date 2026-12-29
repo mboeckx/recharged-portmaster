@@ -1,5 +1,5 @@
 #include "platform/wpad_sdl.h"
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
 #include "platform/controller_updates.h"
 #endif
 #include "platform/desktop_nunchuk.h"
@@ -87,7 +87,7 @@ struct Channel {
     bool still_known = false;
     bool disconnected_this_service = false;
     bool motor_running = false;
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     bool motor_waits = false; // switched while the search for controllers ran
 #endif
     bool rumble_failure_logged = false;
@@ -253,7 +253,7 @@ void ClearReports(Channel& channel) {
     channel.buttons = 0;
     channel.device = WPAD_DEV_CORE;
     channel.motor_running = false;
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     channel.motor_waits = false;
 #endif
     channel.physical_nunchuk = false;
@@ -296,7 +296,7 @@ std::int16_t NunchukAccel(float value) {
 // For the game's calls at any time: while the search for controllers runs
 // (controller_updates.h) SDL would answer only once it is over, and what was
 // connected still is, as far as the game knows.
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
 #define PadConnected SDL_GamepadConnected
 #else
 bool PadConnected(SDL_Gamepad* pad) {
@@ -741,6 +741,11 @@ void SetNativeWpadPanelHold(bool hold) {
     }
     ApplyHold(state);
 }
+bool NativeWpadPanelHeld() {
+    auto& state = State();
+    std::lock_guard lock(state.reports);
+    return state.panel_hold;
+}
 void SetNativeWpadWatchHold(bool hold) {
     auto& state = State();
     std::lock_guard lock(state.reports);
@@ -887,7 +892,7 @@ void ServiceWpadSDL() {
         ~ServiceGuard() { active = false; }
     } guard(state.servicing);
     const auto generation = state.generation;
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     SDL_UpdateGamepads();
 #else
     UpdateVirtualControllers();
@@ -941,7 +946,7 @@ void ServiceWpadSDL() {
             if (!state.initialized || state.generation != generation) return;
         }
     }
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     SwitchWaitingMotors(state);
 #endif
     int count = 0;
@@ -1384,7 +1389,7 @@ void WPADControlMotor(s32 index, u32 command) {
     if (!State().motor_enabled && (command != WPAD_MOTOR_STOP || !channel.motor_running)) return;
     if ((command == WPAD_MOTOR_STOP) == !channel.motor_running) return;
     channel.motor_running = command == WPAD_MOTOR_RUMBLE;
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     // SDL would answer only once its search for controllers is over: the next
     // service switches the motor (SwitchWaitingMotors).
     channel.motor_waits = mscharged::platform::ControllerSearchRuns();

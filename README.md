@@ -96,7 +96,8 @@ Homebrew, custom firmware, see the <a href="docs/SWITCH.md">guide</a><br>
    time from *Applications → Recharged → Recharged.app* in Finder.
 3. In the launcher, add the folder with your game image and press **Play**.
 
-On a Switch, follow the [Switch guide](docs/SWITCH.md) instead.
+On a Switch, follow the [Switch guide](docs/SWITCH.md) instead; on an RK3326
+handheld with PortMaster (GKD Pixel 2), the [handheld guide](docs/HANDHELD.md).
 
 Once installed, the launcher keeps Recharged up to date.
 

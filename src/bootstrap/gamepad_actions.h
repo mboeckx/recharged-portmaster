@@ -21,6 +21,11 @@ struct GamepadAction
     const char* note;     // launcher description, or nullptr
     const char* defaults; // default inputs
     const char* classic;  // inputs of the built-in Classic 1.1 profile
+    // Default's on a pad without sticks (a handheld's own, such as the GKD
+    // Pixel 2's): its D-pad moves and points, so R1 is the deke, the Wii D-pad
+    // the way the D-pad is held (desktop_wpad.cpp); START pauses, SELECT is
+    // HOME, and L1 and R1 are - and + in menus. Names are the cap labels.
+    const char* stickless;
 };
 
 // The first eleven follow the Wii Remote button order of KeyActionIndex. The
@@ -42,22 +47,22 @@ enum GamepadActionIndex : std::size_t
 };
 
 inline constexpr std::array<GamepadAction, GamepadActionCount> kGamepadActions{{
-    {"a", "A", "Pass / Switch Player / Confirm", "a", "a"},
-    {"b", "B", "Shoot / Clear / Back", "b | righttrigger", "b"},
-    {"one", "1", "Pause Menu", "start | back", "x"},
-    {"two", "2", "Not Used", "none", "y"},
-    {"plus", "+ (Plus)", "Page Right", "start", "start"},
-    {"minus", "\xE2\x88\x92 (Minus)", "Page Left", "back", "back"},
-    {"home", "HOME", "Recharged Game Menu", "guide", "guide"},
-    {"up", "D-pad up", "Deke / Slide Tackle", "dpup | rightstick_up", "dpup"},
-    {"down", "D-pad down", "Deke / Slide Tackle", "dpdown | rightstick_down", "dpdown"},
-    {"left", "D-pad left", "Deke / Slide Tackle", "dpleft | rightstick_left", "dpleft"},
-    {"right", "D-pad right", "Deke / Slide Tackle", "dpright | rightstick_right | rightshoulder", "dpright"},
-    {"c", "C", "Use Item / Super Ability", "x", "leftshoulder"},
-    {"z", "Z", "Chip Ahead / Lob Pass / Lob Shot", "lefttrigger", "lefttrigger"},
-    {"shake_remote", "Shake Wii Remote", "Big Hit", "y", "righttrigger"},
-    {"shake_nunchuk", "Shake Nunchuk", "Switch Items", "leftshoulder", "rightshoulder"},
-    {"recenter_pointer", "Recenter pointer", "Back to the middle", "rightstick", "rightstick"},
+    {"a", "A", "Pass / Switch Player / Confirm", "a", "a", "a"},
+    {"b", "B", "Shoot / Clear / Back", "b | righttrigger", "b", "b | righttrigger"},
+    {"one", "1", "Pause Menu", "start | back", "x", "start"},
+    {"two", "2", "Not Used", "none", "y", "none"},
+    {"plus", "+ (Plus)", "Page Right", "start", "start", "rightshoulder"},
+    {"minus", "\xE2\x88\x92 (Minus)", "Page Left", "back", "back", "leftshoulder"},
+    {"home", "HOME", "Recharged Game Menu", "guide", "guide", "back | guide"},
+    {"up", "D-pad up", "Deke / Slide Tackle", "dpup | rightstick_up", "dpup", "none"},
+    {"down", "D-pad down", "Deke / Slide Tackle", "dpdown | rightstick_down", "dpdown", "none"},
+    {"left", "D-pad left", "Deke / Slide Tackle", "dpleft | rightstick_left", "dpleft", "none"},
+    {"right", "D-pad right", "Deke / Slide Tackle", "dpright | rightstick_right | rightshoulder", "dpright", "rightshoulder"},
+    {"c", "C", "Use Item / Super Ability", "x", "leftshoulder", "x"},
+    {"z", "Z", "Chip Ahead / Lob Pass / Lob Shot", "lefttrigger", "lefttrigger", "lefttrigger"},
+    {"shake_remote", "Shake Wii Remote", "Big Hit", "y", "righttrigger", "y"},
+    {"shake_nunchuk", "Shake Nunchuk", "Switch Items", "leftshoulder", "rightshoulder", "leftshoulder"},
+    {"recenter_pointer", "Recenter pointer", "Back to the middle", "rightstick", "rightstick", "none"},
 }};
 
 // Which sticks move the Nunchuk stick and the pointer (sticks = in a gamepad
@@ -87,10 +92,10 @@ inline constexpr int kDefaultOuterDeadzone = 71, kMinOuterDeadzone = 70, kMaxOut
 inline constexpr int kDefaultTriggerPress = 50, kMinTriggerPress = 10, kMaxTriggerPress = 90;
 // Stick pointer speed in percent: at 100 % a stick pushed all the way moves the
 // pointer across the picture in 0.8 s. A perfect Mega Strike's balls come every
-// 0.44 s, up to two thirds of the picture apart. The Switch build has only the
+// 0.44 s, up to two thirds of the picture apart. The Switch and handheld builds have only the
 // stick to aim with (no gyro, no mouse), so there it starts twice as fast
 // (issue #244).
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
 inline constexpr int kDefaultPointerSpeed = 200;
 #else
 inline constexpr int kDefaultPointerSpeed = 100;

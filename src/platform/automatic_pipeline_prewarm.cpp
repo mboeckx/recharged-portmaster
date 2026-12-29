@@ -63,6 +63,9 @@ bool RecordAutomaticGraphicsArray(GXAttr attribute, const void* data, unsigned c
     return true;
 }
 
+#if defined(MSCHARGED_GLES)
+static bool sCharacter = false;
+#endif
 void EmitAutomaticMaterialPipeline(const glModelPacket& packet)
 {
     if (!sCollectionOpen || static_cast<unsigned>(packet.primType) >= 6)
@@ -76,6 +79,14 @@ void EmitAutomaticMaterialPipeline(const glModelPacket& packet)
         emit(false);
         // RLView enables co-planar handling only for indexed source packets.
         if (packet.indexBuffer) emit(true);
+#if defined(MSCHARGED_GLES)
+        // A character's outline is a draw of its own (glxDisplayList.h).
+        if (sCharacter) {
+            AuroraGXSetCel(2);
+            emit(false);
+            AuroraGXSetCel(1);
+        }
+#endif
     };
     const auto emitFog = [&] {
         glx_Fog(false);
@@ -93,6 +104,12 @@ void EmitAutomaticMaterialPipeline(const glModelPacket& packet)
 
 void EmitAutomaticSkinnedMaterialPipeline(const glModelPacket& packet)
 {
+#if defined(MSCHARGED_GLES)
+    struct Character {
+        Character() { sCharacter = true; AuroraGXSetCel(1); }
+        ~Character() { AuroraGXSetCel(0); sCharacter = false; }
+    } character;
+#endif
     EmitAutomaticMaterialPipeline(packet);
     if ((!sPositionLayout.bound || sPositionLayout.littleEndian) &&
         (!sNormalLayout.bound || sNormalLayout.littleEndian)) return;

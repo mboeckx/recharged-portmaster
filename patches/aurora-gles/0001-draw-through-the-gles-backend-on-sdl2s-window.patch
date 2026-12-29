@@ -1,0 +1,97 @@
+From: mscharged-port
+Subject: Draw through the GLES backend on SDL2's window
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+sdl3on2 hands out SDL2's own window. SDL makes its OpenGL ES 3.1 context, which
+also works on KMSDRM, where there is no native window to describe.
+
+diff --git a/lib/dawn/BackendBinding.cpp b/lib/dawn/BackendBinding.cpp
+index 447ead8..8713945 100644
+--- a/lib/dawn/BackendBinding.cpp
++++ b/lib/dawn/BackendBinding.cpp
+@@ -4,47 +4,26 @@
+ 
+ #include <memory>
+ 
+-#if !defined(SDL_PLATFORM_MACOS) && !defined(SDL_PLATFORM_IOS) && !defined(SDL_PLATFORM_TVOS)
++#include <gl_surface.h>
++
+ #include <SDL3/SDL_video.h>
+-#endif
+ 
+ namespace aurora::webgpu {
+ namespace utils {
+ 
+-std::shared_ptr<wgpu::ChainedStruct> SetupWindowAndGetSurfaceDescriptorCocoa(SDL_Window* window);
++namespace {
++struct SurfaceSourceSDL2Window : wgpu::ChainedStruct {
++  ::SDL_Window* window = nullptr;
++};
++static_assert(sizeof(SurfaceSourceSDL2Window) == sizeof(MschargedSurfaceSourceSDL2Window));
++} // namespace
+ 
+ std::shared_ptr<wgpu::ChainedStruct> SetupWindowAndGetSurfaceDescriptor(SDL_Window* window) {
+-#if defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)
+-  return SetupWindowAndGetSurfaceDescriptorCocoa(window);
+-#else
+-  const auto props = SDL_GetWindowProperties(window);
+-#if defined(SDL_PLATFORM_ANDROID)
+-  std::shared_ptr<wgpu::SurfaceSourceAndroidNativeWindow> desc =
+-      std::make_shared<wgpu::SurfaceSourceAndroidNativeWindow>();
+-  desc->window = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+-  return std::move(desc);
+-#elif defined(SDL_PLATFORM_WIN32)
+-  std::shared_ptr<wgpu::SurfaceSourceWindowsHWND> desc = std::make_shared<wgpu::SurfaceSourceWindowsHWND>();
+-  desc->hwnd = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+-  desc->hinstance = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_INSTANCE_POINTER, nullptr);
+-  return std::move(desc);
+-#elif defined(SDL_PLATFORM_LINUX)
+-  const char* driver = SDL_GetCurrentVideoDriver();
+-  if (SDL_strcmp(driver, "wayland") == 0) {
+-    std::shared_ptr<wgpu::SurfaceSourceWaylandSurface> desc = std::make_shared<wgpu::SurfaceSourceWaylandSurface>();
+-    desc->display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
+-    desc->surface = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
+-    return std::move(desc);
+-  }
+-  if (SDL_strcmp(driver, "x11") == 0) {
+-    std::shared_ptr<wgpu::SurfaceSourceXlibWindow> desc = std::make_shared<wgpu::SurfaceSourceXlibWindow>();
+-    desc->display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+-    desc->window = SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+-    return std::move(desc);
+-  }
+-#endif
+-  return nullptr;
+-#endif
++  // sdl3on2's window is SDL2's own; its OpenGL ES context draws to it.
++  auto desc = std::make_shared<SurfaceSourceSDL2Window>();
++  desc->sType = static_cast<wgpu::SType>(MSCHARGED_STYPE_SURFACE_SOURCE_SDL2_WINDOW);
++  desc->window = reinterpret_cast<::SDL_Window*>(window);
++  return desc;
+ }
+ 
+ } // namespace utils
+diff --git a/lib/window.cpp b/lib/window.cpp
+index 1d798c0..d556270 100644
+--- a/lib/window.cpp
++++ b/lib/window.cpp
+@@ -1,5 +1,7 @@
+ #include "window.hpp"
+ 
++#include <gl_surface.h>
++
+ #ifdef AURORA_ENABLE_GX
+ #include "imgui.hpp"
+ #include "webgpu/gpu.hpp"
+@@ -378,6 +380,11 @@ bool create_window(AuroraBackend backend) {
+     posY = SDL_WINDOWPOS_UNDEFINED;
+   }
+ 
++  if (backend != BACKEND_NULL) {
++    MschargedGlesPrepareWindow();
++    flags |= SDL_WINDOW_OPENGL;
++  }
++
+   const auto props = SDL_CreateProperties();
+   TRY(SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, g_config.appName), "Failed to set {}: {}",
+       SDL_PROP_WINDOW_CREATE_TITLE_STRING, SDL_GetError());

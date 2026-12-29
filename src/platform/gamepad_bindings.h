@@ -98,6 +98,8 @@ std::string FormatGamepadBinding(const GamepadBinding& binding);
 // without one.
 GamepadBindings ParseGamepadBindings(const std::array<std::string, GamepadActionCount>& texts);
 GamepadBindings DefaultGamepadBindings();
+// Default on a pad without sticks.
+GamepadBindings SticklessGamepadBindings();
 GamepadBindings DefaultGamepadBindings(GamepadFamily family, GamepadLayout layout = GamepadLayout::Default);
 GamepadBindings DefaultGamepadBindings(SDL_GamepadType type, GamepadLayout layout = GamepadLayout::Default);
 // The profile a built-in layout plays with on a controller of `family` or `type`.

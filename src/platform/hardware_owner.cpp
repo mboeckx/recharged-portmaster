@@ -3,7 +3,7 @@
 #include "platform/screenshot_hotkey.h"
 #endif
 #include "platform/alarms.h"
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
 #include "platform/controller_updates.h"
 #endif
 #include "platform/gamecube_adapter.h"
@@ -21,7 +21,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
 #include <atomic>
 #endif
 #include <cstdint>
@@ -48,7 +48,7 @@ struct Owner {
     mscharged::platform::StmInput stm{};
     std::uint64_t pending_power{};
     bool ready{}, active{}, overflow{}, registered{};
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     std::atomic<bool> ready_atomic{false};
     std::atomic<bool> pending_latch_work{false};
 #endif
@@ -58,7 +58,7 @@ struct Owner {
     std::uint32_t close_type{};
     std::uint64_t close_timestamp{};
     std::chrono::steady_clock::time_point next_input{};
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     std::chrono::steady_clock::time_point next_slow_service{};
 #endif
     // The players (controls.player1-4), for the PLAYERS page: who the game
@@ -155,7 +155,7 @@ Placement Place(const mscharged::platform::NativePlayers& players, const mscharg
 
 void ClearInputState(Owner& state) {
     std::lock_guard lock(state.latch);
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     state.ready_atomic.store(false, std::memory_order_release);
     state.pending_latch_work.store(false, std::memory_order_release);
 #endif
@@ -196,7 +196,7 @@ bool SDLCALL Watch(void*, SDL_Event* event) {
             state.close_requested = true;
             state.close_type = event->type;
             state.close_timestamp = event->common.timestamp;
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
             state.pending_latch_work.store(true, std::memory_order_release);
 #endif
         }
@@ -206,7 +206,7 @@ bool SDLCALL Watch(void*, SDL_Event* event) {
     // native owner decides how the original ResetTask responds to that input.
     if (state.pending_power == std::numeric_limits<std::uint64_t>::max()) state.overflow = true;
     else ++state.pending_power;
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     state.pending_latch_work.store(true, std::memory_order_release);
 #endif
     return true;
@@ -225,7 +225,7 @@ void LogControllers(int gamepads, int wanted, long long milliseconds) {
         for (int n = 0; n < total; ++n) {
             const char* name = SDL_GetGamepadNameForID(ids[n]);
             const Uint16 vendor = SDL_GetGamepadVendorForID(ids[n]), product = SDL_GetGamepadProductForID(ids[n]);
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
             const char* type = nullptr; // sdl3on2 has no gamepad types
 #else
             const char* type = SDL_GetGamepadStringForType(SDL_GetGamepadTypeForID(ids[n]));
@@ -240,7 +240,7 @@ void LogControllers(int gamepads, int wanted, long long milliseconds) {
         }
         SDL_free(ids);
     }
-#if !defined(__SWITCH__) // sdl3on2 lists only gamepads
+#if !defined(MSCHARGED_SDL3ON2) // sdl3on2 lists only gamepads
     if (SDL_JoystickID* ids = SDL_GetJoysticks(&total)) {
         for (int n = 0; n < total; ++n) {
             if (SDL_IsGamepad(ids[n])) continue;
@@ -311,7 +311,7 @@ ConnectedPads FindConnectedPads(const std::array<std::string, 4>& lineup) {
 
 void Service() {
     auto& state = State();
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     // Fast lock-free exit for worker threads, disabled IRQs, or recursive calls.
     // state.thread is immutable while ready_atomic is true, and state.active is
     // only read/written by the owner thread.
@@ -340,7 +340,7 @@ void Service() {
     if ((!state.desktop_cadence && !mscharged::platform::WiimoteHidHasDevices()) || now >= state.next_input) {
         state.next_input = now + std::chrono::milliseconds(5);
         SDL_PumpEvents();
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
         // While SDL looks for controllers beside the game (after a device came
         // or went) they are left alone; the players keep their input.
         if (mscharged::platform::UpdateControllers()) {
@@ -414,11 +414,11 @@ void Service() {
                 }
             }
         }
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
         }
 #endif
     }
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     if (state.pending_latch_work.load(std::memory_order_acquire)) {
 #else
     {
@@ -435,14 +435,14 @@ void Service() {
                 throw std::logic_error("Retained close lost its exact configured STM owner");
             if (mscharged::platform::SubmitNativeSTMPower(state.stm)) state.close_submitted = true;
         }
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
         state.pending_latch_work.store(
             state.overflow || state.pending_power != 0 ||
             (state.close_retained && state.close_armed && state.close_requested && !state.close_submitted),
             std::memory_order_release);
 #endif
     }
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     if (now >= state.next_slow_service) {
         state.next_slow_service = now + std::chrono::microseconds(500);
         mscharged::platform::ServiceNativeSTMDevice();
@@ -511,7 +511,7 @@ void ArmNativeHardwareWindowClose() {
     if (!IsNativeSTMPowerRemovalConfigured(state.stm))
         throw std::logic_error("Close arm requires the matching installed STM power-removal policy");
     state.close_armed = true;
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     if (state.close_requested && !state.close_submitted)
         state.pending_latch_work.store(true, std::memory_order_release);
 #endif
@@ -632,7 +632,7 @@ void InitializeNativeHardwareInput(SDL_Window* window, WpadSDLSettings settings,
         state.thread = std::this_thread::get_id();
         state.window = SDL_GetWindowID(window);
         state.stm = borrowed_stm;
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
         state.ready_atomic.store(false, std::memory_order_release);
         state.pending_latch_work.store(false, std::memory_order_release);
 #endif
@@ -640,11 +640,11 @@ void InitializeNativeHardwareInput(SDL_Window* window, WpadSDLSettings settings,
         state.active = state.overflow = state.registered = false;
         state.desktop_cadence = desktop.keyboard || desktop.gamepads || desktop.mouse;
         state.next_input = {};
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
         state.next_slow_service = {};
 #endif
         state.ready = true;
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
         state.ready_atomic.store(true, std::memory_order_release);
 #endif
     }
@@ -662,7 +662,7 @@ void InitializeNativeHardwareInput(SDL_Window* window, WpadSDLSettings settings,
 #if defined(MSCHARGED_HOST_SCREENSHOTS)
     InitializeScreenshotHotkey(window);
 #endif
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     StartControllerUpdates();
 #endif
     // The hotkeys ([hotkeys]); a hotkey's key never reaches the keyboard player
@@ -872,7 +872,7 @@ void ShutdownNativeHardwareInput() {
             SetNativeThreadWaitService(prior);
             throw std::logic_error("Native owner wait service identity changed");
         }
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
         state.ready_atomic.store(false, std::memory_order_release);
 #endif
         state.ready = false;
@@ -885,7 +885,7 @@ void ShutdownNativeHardwareInput() {
     ShutdownScreenshotHotkey();
 #endif
     ShutdownHotkeys();
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     StopControllerUpdates();
 #endif
     ShutdownNativeAlarms();

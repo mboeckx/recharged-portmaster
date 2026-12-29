@@ -106,6 +106,20 @@ SWITCH_PUBLIC_FILES = ("README.md", "LICENSE", "recharged.ini.example", "docs/SW
                        "src/third_party/monocypher/LICENCE.md")
 
 
+PORTMASTER_ROOT = Path("strikerscharged")
+PORTMASTER_DEPENDENCIES = ("mscharged-decomp", "aurora", "sdl3on2", "dawn", "imgui", "freetype", "libpng",
+                           "zlib-ng", "zstd", "sqlite", "tracy", "fmt", "xxhash", "spirv-cross")
+PORTMASTER_PUBLIC_FILES = ("LICENSE", "recharged.ini.example", "docs/HANDHELD.md", "docs/FEATURES.md",
+                           "docs/SETTINGS.md", "docs/TROUBLESHOOTING.md", "LICENSES/README.md",
+                           "LICENSES/Apache-2.0.txt", "LICENSES/switch/nod.txt", "extern/README.md",
+                           "src/third_party/monocypher/LICENCE.md")
+# The newest symbol versions a handheld's system may be asked for (Ubuntu 24.04's,
+# whose libraries the program links), and the only libraries it may need.
+PORTMASTER_GLIBC, PORTMASTER_GLIBCXX = (2, 39), (3, 4, 33)
+PORTMASTER_LIBRARIES = {"libSDL2-2.0.so.0", "libstdc++.so.6", "libm.so.6", "libgcc_s.so.1", "libc.so.6",
+                        "ld-linux-aarch64.so.1", "libbz2.so.1.0", "liblzma.so.5"}
+
+
 class PackageError(ValueError):
     pass
 
@@ -743,6 +757,93 @@ native deko3d backend (devkitPro's deko3d, with Tint, SPIRV-Cross and uam).
     return destination
 
 
+def check_portmaster_binary(path):
+    """An AArch64 program or module that needs no more than the handheld's system has."""
+    header = run(["llvm-readelf", "-h", str(path)]).decode()
+    if "AArch64" not in header:
+        raise PackageError(f"{path.name} is not an AArch64 binary.")
+    needed = set(re.findall(r"NEEDED.*\[(.+?)\]", run(["llvm-readelf", "-d", str(path)]).decode()))
+    if needed - PORTMASTER_LIBRARIES:
+        raise PackageError(f"{path.name} needs {', '.join(sorted(needed - PORTMASTER_LIBRARIES))}.")
+    versions = run(["llvm-readelf", "-V", str(path)]).decode()
+    for name, limit in (("GLIBC", PORTMASTER_GLIBC), ("GLIBCXX", PORTMASTER_GLIBCXX)):
+        for found in re.findall(rf"\b{name}_([0-9.]+)", versions):
+            if tuple(int(part) for part in found.split(".")) > limit:
+                raise PackageError(f"{path.name} needs {name}_{found}.")
+
+
+def package_portmaster(build, output, source):
+    build, output, source = build.resolve(), output.resolve(), source.resolve()
+    if configured_target(build) != ("Linux", "aarch64"):
+        raise PackageError("A PortMaster package needs the handheld-arm64 preset's build.")
+    version_body = regular_file(build, "generated/mscharged/build_version.h").read_text()
+    match = re.search(r'const char\* version\s*=\s*"([A-Za-z0-9._+\-]+)"', version_body)
+    if not match:
+        raise PackageError("Missing or invalid embedded build version.")
+    version = match[1]
+    try:
+        verify_database(regular_file(build, "assets/graphics/initial_pipeline_cache.db"),
+                        catalog_rows(regular_file(source, "assets/graphics/pipelines.json")))
+    except CatalogError as error:
+        raise PackageError(str(error)) from error
+    revision = run(["git", "-C", str(source), "rev-parse", "HEAD"]).decode().strip()
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".recharged-package-", dir=output) as temporary:
+        stage = Path(temporary) / "stage"
+        files = {}
+
+        def put(relative, data, mode=0o644, root=PORTMASTER_ROOT):
+            relative = root / relative
+            if relative.is_absolute() or ".." in relative.parts or relative.as_posix() in files:
+                raise PackageError(f"Invalid or duplicate package path: {relative}")
+            destination = stage / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+            destination.chmod(mode)
+            files[relative.as_posix()] = {"sha256": digest(data), "bytes": len(data), "mode": oct(mode)}
+
+        def copy(root, relative, destination=None, expected=None):
+            data = regular_file(root, relative).read_bytes()
+            if expected and digest(data) != expected:
+                raise PackageError(f"File differs from its recorded source: {Path(root) / relative}")
+            put(destination or relative, data)
+
+        for name in ("recharged", *(f"recharged_game_{region}.so" for region in ("us", "eu", "jp", "kr"))):
+            stripped = Path(temporary) / name
+            run(["llvm-strip", "--strip-unneeded", "-o", str(stripped), str(regular_file(build, name))])
+            check_portmaster_binary(stripped)
+            put(name, stripped.read_bytes(), 0o755)
+        scripts = source / "packaging/portmaster"
+        script = "Mario Strikers Charged.sh"
+        put(script, regular_file(scripts, script).read_bytes(), 0o755, Path())
+        copy(scripts, "recharged.gptk")
+        copy(scripts, "port.json")
+        copy(build, "assets/graphics/initial_pipeline_cache.db")
+        copy(source, "assets/graphics/README.md")
+        copy(source, "assets/gameplay/robot_goalie.map")
+        copy(source, "assets/gameplay/README.md")
+        for font in ("Roboto-Medium.ttf", "LICENSE-APACHE", "LiberationSans-Bold.ttf", "LICENSE-LIBERATION"):
+            copy(build, f"assets/launcher/{font}")
+        for public in PORTMASTER_PUBLIC_FILES:
+            copy(source, public)
+        prepared = stage_prepared_notices(build, source, PORTMASTER_DEPENDENCIES, put, copy)
+        manifest = {"format": 1, "version": version, "platform": "portmaster", "architecture": "aarch64",
+                    "packaging_source_commit": revision, "prepared": prepared,
+                    "graphics_driver": {"backend": "gles"}, "files": files}
+        put("SOURCE-MANIFEST.json", (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode())
+        temporary_archive = Path(temporary) / "package.zip"
+        with zipfile.ZipFile(temporary_archive, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(stage.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(stage).as_posix())
+            # Unpacked, the folder for the disc image is there to copy it into.
+            archive.writestr(zipfile.ZipInfo((PORTMASTER_ROOT / "game").as_posix() + "/"), b"")
+        # PortMaster installs a port by its port.json's name.
+        destination = output / "strikerscharged.zip"
+        os.replace(temporary_archive, destination)
+    return destination
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, required=True)
@@ -753,9 +854,13 @@ def main():
                         help="Package a Linux x86_64 build for SteamOS 3.7+ and check its system requirements.")
     parser.add_argument("--switch", action="store_true",
                         help="Package a Nintendo Switch build (the switch preset) for the SD card.")
+    parser.add_argument("--portmaster", action="store_true",
+                        help="Package a handheld build (the handheld-arm64 preset) for PortMaster.")
     args = parser.parse_args()
     try:
-        if args.switch:
+        if args.portmaster:
+            archive = package_portmaster(args.build_dir, args.output_dir, args.source_dir)
+        elif args.switch:
             archive = package_switch(args.build_dir, args.output_dir, args.source_dir)
         else:
             archive = package_build(args.build_dir, args.output_dir, args.source_dir, steamdeck=args.steamdeck)

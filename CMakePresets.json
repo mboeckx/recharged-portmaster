@@ -150,9 +150,36 @@
         "MSCHARGED_BUILD_ORIGINAL_LOADING_DIAGNOSTIC": false,
         "MSCHARGED_STATIC_GAME": true
       }
+    },
+    {
+      "name": "handheld",
+      "inherits": "frontend-runtime",
+      "displayName": "Linux handhelds with OpenGL ES 3.1, for PortMaster (Release)",
+      "cacheVariables": {
+        "MSCHARGED_GLES": true,
+        "BUILD_TESTING": false,
+        "MSCHARGED_BUILD_LAUNCHER": false,
+        "MSCHARGED_BUILD_ORIGINAL_LOADING_DIAGNOSTIC": false
+      }
+    },
+    {
+      "name": "handheld-arm64",
+      "inherits": "handheld",
+      "displayName": "Linux handhelds, cross-built for AArch64 (Release)",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/LinuxHandheldArm64.cmake"
     }
   ],
   "buildPresets": [
+    {
+      "name": "handheld",
+      "configurePreset": "handheld",
+      "targets": ["mscharged", "mscharged-gx-check", "stickless_pad_tests"]
+    },
+    {
+      "name": "handheld-arm64",
+      "configurePreset": "handheld-arm64",
+      "targets": ["mscharged", "mscharged-gx-check"]
+    },
     {
       "name": "frontend",
       "configurePreset": "frontend",

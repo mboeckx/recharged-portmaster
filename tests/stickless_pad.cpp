@@ -1,0 +1,156 @@
+// A handheld's pad without sticks (the GKD Pixel 2's) as a Wii Remote and
+// Nunchuk: a virtual pad with buttons and no axes, through SDL and native WPAD.
+#include "platform/desktop_dpd.h"
+#include "platform/desktop_wpad.h"
+#include "platform/wpad_sdl.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <revolution/wpad/WPAD.h>
+
+#include <chrono>
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+
+namespace {
+unsigned checks{};
+SDL_Window* window{};
+SDL_Joystick* pad{};
+void Check(bool value, const std::string& message) {
+    ++checks;
+    if (!value) throw std::runtime_error(message);
+}
+void Service() {
+    SDL_PumpEvents();
+    mscharged::platform::ServiceDesktopWpad();
+    mscharged::platform::ServiceWpadSDL();
+}
+template<class F> void Until(F fn, const std::string& message) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!fn()) {
+        Service();
+        Check(std::chrono::steady_clock::now() < deadline, message);
+        SDL_Delay(2);
+    }
+    ++checks;
+}
+WPADFSStatus Report() {
+    WPADFSStatus status{};
+    WPADRead(0, reinterpret_cast<WPADStatus*>(&status));
+    return status;
+}
+void Press(SDL_GamepadButton button, bool down) { SDL_SetJoystickVirtualButton(pad, button, down); }
+void Settle() { for (int n = 0; n != 15; ++n) { Service(); SDL_Delay(2); } }
+// `button` (with `held` down too) presses exactly `wii`.
+void Presses(SDL_GamepadButton button, unsigned wii, const char* what, int held = -1) {
+    if (held >= 0) Press(SDL_GamepadButton(held), true);
+    Press(button, true);
+    Until([&] { return Report().button == wii; }, std::string(what) + ": not pressed");
+    Settle();
+    Check(Report().button == wii, std::string(what) + ": presses something else too");
+    Press(button, false);
+    if (held >= 0) Press(SDL_GamepadButton(held), false);
+    Until([] { return Report().button == 0 && Report().fsStickX == 0 && Report().fsStickY == 0; },
+          std::string(what) + ": not let go");
+}
+void Stick(SDL_GamepadButton button, int x, int y, const char* what) {
+    Press(button, true);
+    Until([&] { const auto r = Report(); return r.fsStickX * x + r.fsStickY * y > 60; }, std::string(what) + ": no stick");
+    Check(Report().button == 0, std::string(what) + ": presses a button in a match");
+    Press(button, false);
+    Until([] { return Report().fsStickX == 0 && Report().fsStickY == 0; }, std::string(what) + ": not let go");
+}
+bool WholeWindow(void*, SDL_Window* target, mscharged::platform::DesktopDpdProjection* projection) {
+    int w = 0, h = 0;
+    SDL_GetWindowSize(target, &w, &h);
+    *projection = {1, 0.0f, 0.0f, float(w), float(h)};
+    return true;
+}
+}
+
+int main(int, char**) {
+    try {
+        Check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD), "SDL did not start");
+        window = SDL_CreateWindow("Stickless pad", 640, 480, SDL_WINDOW_HIDDEN);
+        Check(window, "No window");
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        d.vendor_id = 0x1234;
+        d.product_id = 0x4321;
+        d.name = "Handheld pad without sticks";
+        d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        d.naxes = 2;
+        d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
+        // Its L2 and R2 are digital; it has no stick at all.
+        d.axis_mask = (1u << SDL_GAMEPAD_AXIS_LEFT_TRIGGER) | (1u << SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
+        Check(id != 0, "No virtual pad");
+        pad = SDL_OpenJoystick(id);
+        Check(pad, "The virtual pad did not open");
+        SDL_SetJoystickVirtualAxis(pad, 0, SDL_JOYSTICK_AXIS_MIN);
+        SDL_SetJoystickVirtualAxis(pad, 1, SDL_JOYSTICK_AXIS_MIN);
+
+        mscharged::platform::ConfigureWpadSDL({0, 3, false, false});
+        mscharged::platform::DesktopWpadSettings settings{};
+        settings.gamepads = settings.gamepad_players = true;
+        settings.gamepad_channels = {0, -1, -1, -1};
+        settings.pointer_projection = WholeWindow;
+        settings.gamepad_profiles[0].follow_controller = true;
+        mscharged::platform::InitializeDesktopWpad(window, settings);
+        WPADInit();
+        SDL_Event focus{};
+        focus.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+        focus.window.windowID = SDL_GetWindowID(window);
+        SDL_PushEvent(&focus);
+        WPADDeviceType type{};
+        Until([&] { return WPADProbe(0, &type) == WPAD_ERR_OK && type == WPAD_DEV_FREESTYLE; },
+              "The pad did not connect as a Wii Remote with Nunchuk");
+        Check(WPADSetDataFormat(0, WPAD_FMT_FS_BTN_ACC) == WPAD_ERR_OK, "Format rejected");
+        Until([] { return Report().button == 0; }, "The pad rests with a button pressed");
+
+        // The match's controls (docs/HANDHELD.md).
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_A, "A");
+        Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_B, "B");
+        Presses(SDL_GAMEPAD_BUTTON_WEST, WPAD_BUTTON_FS_C, "X");
+        Presses(SDL_GAMEPAD_BUTTON_START, WPAD_BUTTON_1, "START");
+        Presses(SDL_GAMEPAD_BUTTON_BACK, WPAD_BUTTON_HOME, "SELECT");
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_RIGHT, "R1");
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_LEFT, "R1 with left", SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_UP, "R1 with up", SDL_GAMEPAD_BUTTON_DPAD_UP);
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_DOWN, "R1 with down", SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        Stick(SDL_GAMEPAD_BUTTON_DPAD_LEFT, -1, 0, "Left");
+        Stick(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 1, 0, "Right");
+        Stick(SDL_GAMEPAD_BUTTON_DPAD_UP, 0, 1, "Up");
+        Stick(SDL_GAMEPAD_BUTTON_DPAD_DOWN, 0, -1, "Down");
+        // L2 and R2: Z, and B once more.
+        for (const auto [axis, wii] : {std::pair{0, unsigned(WPAD_BUTTON_FS_Z)},
+                                       std::pair{1, unsigned(WPAD_BUTTON_B)}}) {
+            SDL_SetJoystickVirtualAxis(pad, axis, SDL_JOYSTICK_AXIS_MAX);
+            Until([&, wii = wii] { return Report().button == wii; }, "L2 or R2: not pressed");
+            SDL_SetJoystickVirtualAxis(pad, axis, SDL_JOYSTICK_AXIS_MIN);
+            Until([] { return Report().button == 0; }, "L2 or R2: not let go");
+        }
+        // Y shakes the Remote and L1 the Nunchuk: motion, never a button.
+        for (const auto button : {SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}) {
+            const bool remote = button == SDL_GAMEPAD_BUTTON_NORTH;
+            const auto rest = Report();
+            Press(button, true);
+            Until([&] {
+                const auto r = Report();
+                return remote ? r.accX != rest.accX || r.accY != rest.accY || r.accZ != rest.accZ
+                              : r.fsAccX != rest.fsAccX || r.fsAccY != rest.fsAccY || r.fsAccZ != rest.fsAccZ;
+            }, remote ? "Y: no shake" : "L1: no shake");
+            Check(Report().button == 0, "A shake pressed a button");
+            Press(button, false);
+            Settle();
+        }
+        mscharged::platform::ShutdownDesktopWpad();
+        WPADShutdown();
+        std::printf("Stickless pad: %u checks passed\n", checks);
+        return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Stickless pad test failed: %s\n", error.what());
+        return 1;
+    }
+}
