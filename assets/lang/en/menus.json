@@ -48,6 +48,10 @@
     "options": "OPTIONS",
     "quit": "QUIT RECHARGED"
   },
+  "handheld": {
+    "back": "Back to the game",
+    "keys": "D-pad: choose and change   A: next   B: back"
+  },
   "quit": {
     "title": "QUIT",
     "note": "Quit Recharged? The game closes.",
@@ -101,6 +105,7 @@
     "rendering": "RENDERING",
     "resolution": "3D resolution",
     "resolution_about": "Full draws the 3D at {{full}}, Native at the Wii's {{native}}.",
+    "resolution_match": "Match resolution",
     "resolution_full": "Full",
     "resolution_native": "Native",
     "performance_numbers": "Performance numbers",

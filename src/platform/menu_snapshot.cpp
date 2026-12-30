@@ -20,7 +20,14 @@
 #include "Game/DB/UserOptions.h"
 #include "Game/FE/FEAudio.h"
 #include "Game/FE/feCupFlow.h"
+#include "Game/Ball.h"
+#include "Game/DetInput.h"
+#include "Game/Game.h"
+#include "Game/Player.h"
+#include "Game/Task/GameTaskState.h"
+#include "NL/nlTask.h"
 #include "Game/FE/feDPD.h"
+#include "Game/FE/feManager.h"
 #include "Game/FE/feRender.h"
 #include "Game/FE/feFinder.h"
 #include "Game/FE/feFinder_impl.h"
@@ -70,6 +77,9 @@
 
 class cGame;
 extern cGame* g_pGame;
+
+// SHNavigation.cpp: the game has its pointer on (a menu).
+extern bool sPointerInputEnabled;
 
 namespace {
 // The game's text code at `text` (a '{', nlEscapeSequence): its length up to
@@ -314,6 +324,16 @@ constexpr unsigned long kMenuSounds[] = {0xF6EB899Eul, 0xF0AFD586ul, 0x304FDD1Eu
 mscharged::platform::MenuFocus sFocus[4];
 ChargedMenuDpad sDpad{};
 int sTargetKind = MSCHARGED_MENU_TARGET_NORMAL;
+
+// Whether a shot by this player makes no sense now: the other team has the
+// ball, or it lies loose out of reach and is no pass of their own.
+bool OffBall(cPlayer* player)
+{
+    if (const cPlayer* owner = g_pBall->GetOwner()) return owner->m_pTeam != player->m_pTeam;
+    if (g_pBall->HasPassTarget() && g_pBall->GetPassTarget()->m_pTeam == player->m_pTeam) return false;
+    const nlVector3 ball = g_pBall->GetPosition(), at = player->m_DetChar.m_v3Position;
+    return std::hypot(ball.x - at.x, ball.y - at.y) > 3.0f;
+}
 
 // The game's buttons Recharged's pages took.
 unsigned sTaken = 0;
@@ -1205,7 +1225,7 @@ extern "C" __attribute__((visibility("default"))) bool charged_menu_hub(const Ch
     return true;
 }
 
-extern "C" __attribute__((visibility("default"))) void charged_menu_dpad(const ChargedMenuDpad* dpad, unsigned size)
+extern "C" __attribute__((visibility("default"))) void charged_menu_dpad(ChargedMenuDpad* dpad, unsigned size)
 {
     if (!dpad || size != sizeof(ChargedMenuDpad)) return;
     for (int pad = 0; pad < 4; ++pad) {
@@ -1214,7 +1234,20 @@ extern "C" __attribute__((visibility("default"))) void charged_menu_dpad(const C
         sDpad.held[pad] = dpad->held[pad];
         // Kept until the game's next frame takes them.
         sDpad.pressed[pad] |= dpad->pressed[pad];
+        dpad->off_ball[pad] = 0;
     }
+    const unsigned state = nlTaskManager::m_pInstance ? nlTaskManager::m_pInstance->mCurrentState : 0;
+    dpad->match = g_pGame && g_pBall && !sPointerInputEnabled && !FrontEnd::m_bInPauseMenuState
+               && (state == TASK_GAMEPLAY || state == TASK_PAUSED);
+    // (Over a network the pads are not the players' own numbers.)
+    if (!dpad->match || (g_pNetworkSession && g_pNetworkSession->IsLiveNetworkGame())) return;
+    for (int side = 0; side < 2; ++side)
+        for (int n = 0; g_pTeams[side] && n < 5; ++n) {
+            cPlayer* player = g_pTeams[side]->GetPlayer(n);
+            DetInput* input = player ? player->GetGlobalPad() : nullptr;
+            const int pad = input ? input->GetPadID() : -1;
+            if (pad >= 0 && pad < 4) dpad->off_ball[pad] = OffBall(player);
+        }
 }
 
 extern "C" __attribute__((visibility("default"))) bool charged_menu_snapshot(ChargedMenuSnapshot* snapshot,

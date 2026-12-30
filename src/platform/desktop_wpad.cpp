@@ -86,6 +86,7 @@ struct Device {
     // has steered the pointer, which starts slow and speeds up.
     bool stickless = false;
     bool stickless_menu = false; // A and B are the menus'
+    bool shoot_held = false, shoot_switches = false; // this press of shoot is the switch button's
     float dpad_seconds = 0;
     // Its D-pad for the game's menus (TakeDesktopDpad).
     unsigned dpad_held = 0, dpad_pressed = 0;
@@ -123,6 +124,9 @@ struct State {
     // Height over width of the presented picture, for the gyro pointer.
     float picture_aspect = 0.75f;
     bool ready{}, focused{};
+    // SetDesktopMatch.
+    std::optional<bool> match;
+    std::array<bool, 4> off_ball{};
     bool mouse_known{}, mouse_inside{};
     float mouse_x{}, mouse_y{};
     Uint32 mouse_buttons{};
@@ -728,22 +732,28 @@ void UpdateStickDirections(Device& pad, bool focused) {
 // A stickless pad's A, B, Wii D-pad, + and -, in WPAD order (`buttons` as
 // bound, for a match: A shoots, B passes). In menus A and B change places, so
 // that A confirms; one held meanwhile stays what it was until it is let go. In
-// Recharged's own pages the D-pad moves the lit item. In a match (the game's
-// pointer camera off) a button bound to a Wii D-pad direction is the deke and
-// slide button: it presses the directions the D-pad is held in, else its own.
-// In the game's menus the hand points, and that button does nothing. + and -
-// share the shoulder buttons with it, so they press only in menus.
-void SticklessButtons(Device& pad, std::array<bool, 11>& buttons, bool pages) {
+// Recharged's own pages the D-pad moves the lit item. In a match a button bound
+// to a Wii D-pad direction is the deke and slide button: it presses the
+// directions the D-pad is held in, else its own; in menus it does nothing. +
+// and - share the shoulder buttons with it, so they press only in menus. A
+// press of shoot off the ball is the pass button's, which switches players (one
+// that began on the ball stays a shot).
+void SticklessButtons(const State& state, Device& pad, std::array<bool, 11>& buttons, bool pages) {
     constexpr std::size_t up = mscharged::GamepadActionUp - mscharged::GamepadActionA;
     const std::array<bool, 4> dpad{SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_UP),
                                    SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_DOWN),
                                    SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_LEFT),
                                    SDL_GetGamepadButton(pad.input, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)};
-    const bool match = !pages && !pad.pointer_camera;
+    const bool match = !pages && !(state.match ? !*state.match : pad.pointer_camera);
     auto& a = buttons[0];
     auto& b = buttons[mscharged::GamepadActionB - mscharged::GamepadActionA];
     if (!a && !b) pad.stickless_menu = !match;
     if (pad.stickless_menu) std::swap(a, b);
+    const int channel = pad.channel >= 0 ? pad.channel : mscharged::platform::GetNativeWpadChannel(pad.virtual_id);
+    if (b && !pad.shoot_held)
+        pad.shoot_switches = match && !pad.stickless_menu && channel >= 0 && channel < 4 && state.off_ball[channel];
+    pad.shoot_held = b;
+    if (pad.shoot_switches && b) { a = true; b = false; }
     if (match) {
         const bool deke = buttons[up] || buttons[up + 1] || buttons[up + 2] || buttons[up + 3];
         if (deke && (dpad[0] || dpad[1] || dpad[2] || dpad[3]))
@@ -1203,7 +1213,7 @@ void ServiceDesktopWpad() {
             pad->dpad_pressed = pages ? 0 : pad->dpad_pressed | (held & ~pad->dpad_held);
             pad->dpad_held = held;
         }
-        if (pad->stickless && pad_focused) SticklessButtons(*pad, buttons, pages);
+        if (pad->stickless && pad_focused) SticklessButtons(state, *pad, buttons, pages);
         if (!state.settings.gamepad_players) { Report(*pad, buttons, now); continue; }
         if (pad->channel < 0) {
             // A pad outside the lineup: say which player it became.
@@ -1236,6 +1246,13 @@ DesktopDpad TakeDesktopDpad(int channel) {
         break;
     }
     return result;
+}
+void SetDesktopMatch(bool match, const std::array<bool, 4>& off_ball) {
+    auto& state = Get();
+    if (!state.ready) return;
+    RequireOwner();
+    state.match = match;
+    state.off_ball = off_ball;
 }
 int DesktopKeyboardWpadChannel() {
     auto& state = Get();

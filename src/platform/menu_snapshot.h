@@ -339,8 +339,13 @@ struct ChargedMenuDpad
 {
     int focus[4]; // this player has a focus, no pointer
     unsigned held[4], pressed[4];
+    // Answered by the game: a match is played now, no menu or film over it
+    // (the pointer camera does not tell: a hard hit's short stop turns it on
+    // for the rest of the match), and the players whose team neither has the
+    // ball nor is about to: their shoot button switches players too.
+    int match, off_ball[4];
 };
-typedef void (*ChargedMenuDpadFunction)(const struct ChargedMenuDpad* dpad, unsigned size);
+typedef void (*ChargedMenuDpadFunction)(struct ChargedMenuDpad* dpad, unsigned size);
 #ifdef __cplusplus
 }
 

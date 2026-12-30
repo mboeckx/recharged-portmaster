@@ -43,6 +43,13 @@ if(MSCHARGED_GLES)
     target_include_directories(stickless_pad_tests PRIVATE
         "${MSCHARGED_PREPARED}/include" "${MSCHARGED_PREPARED}/libs/RVL_SDK/include")
     target_link_libraries(stickless_pad_tests PRIVATE charged_native_hardware_owner)
+    add_executable(handheld_menu_tests EXCLUDE_FROM_ALL tests/handheld_menu.cpp src/runtime/handheld_menu.cpp
+        src/ui/draw_raster.cpp)
+    target_compile_features(handheld_menu_tests PRIVATE cxx_std_20)
+    target_include_directories(handheld_menu_tests PRIVATE src)
+    target_compile_definitions(handheld_menu_tests PRIVATE
+        MSCHARGED_TEST_FONT="${PROJECT_SOURCE_DIR}/assets/launcher/LiberationSans-Bold.ttf")
+    target_link_libraries(handheld_menu_tests PRIVATE imgui)
 endif()
 
 # The explicit desktop profile composes with the existing movie AI owner.

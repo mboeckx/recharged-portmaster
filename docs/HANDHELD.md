@@ -25,7 +25,7 @@ for later starts. No game data is included.
 | Button | In a match | In menus |
 | --- | --- | --- |
 | D-pad | Move, and aim | Go to the next button that way |
-| A | Shoot, clear | Confirm |
+| A | Shoot, clear; without the ball: switch player | Confirm |
 | B | Pass, switch player | Back |
 | Y | Tackle (big hit) | |
 | X | Lob pass | |
@@ -34,19 +34,22 @@ for later starts. No game data is included.
 | L2 | Switch items | |
 | R2 | Chip: held while shooting, a lob shot | |
 | START | Pause | |
-| SELECT | Recharged's menu | |
+| SELECT | Settings (pauses the match) | Settings |
 | SELECT + START | Close the game | Close the game |
 
 There is no motion: Y and L2 stand for shaking the Remote and the Nunchuk. The
 menus have no pointer: a golden frame shows the button A presses, and the D-pad
 moves it to the nearest one that way (hold it to go on). ZyperOS keeps the FUNCTION button for
-itself. A controller with sticks plays as on PC. All buttons can be changed in
-Recharged's menu.
+itself. A controller with sticks plays as on PC. Other buttons are set in
+`recharged.ini`.
+
+While a pass is on its way to your player, or the ball lies loose at their feet, A
+stays a first-time shot.
 
 ## Super Strikes
 
 Captains shoot the Super Strike of Super Mario Strikers instead of the Mega
-Strike (`super_strikes`, on by default here; Recharged's menu, Gameplay). Hold A
+Strike (`super_strikes` in `recharged.ini`, on by default here). Hold A
 with a captain until the meter appears, then:
 
 1. Press A while the needle is in the green zone near the top, on its way up.
@@ -66,17 +69,21 @@ and online matches keep the Mega Strike.
 
 ## The look, and settings
 
-Recharged's menu (SELECT), page Display, or `recharged.ini`:
+SELECT opens a page of settings (D-pad to choose and change, B to go back); they
+are also in `recharged.ini`:
 
 | Setting | On |
 | --- | --- |
 | `cel_shading` | Light falls in four flat steps |
 | `outlines` | A dark line around each character |
 | `outline_thickness` | How wide that line is, 25 to 300 percent (100: two pixels of a 480-line picture); it changes at once |
+| `resolution` | How large a match is drawn: `window` (the screen's), `0.75x` or `0.5x`; menus stay sharp |
 | `simple_textures` | World textures at 64 pixels, characters' at 128; menus, text and films stay sharp |
 
-The three switches are on. If it runs slowly, try `outlines = false` first (every
-character is drawn twice for it) and `frame_rate = 30`.
+The three switches are on. If it runs slowly, try a lower match resolution and
+`outlines = false` first (every character is drawn twice for it).
+
+A match keeps its speed down to 10 pictures a second; below that it slows down.
 
 The first start prepares the game's shaders, which takes some minutes; they are
 kept in the port's folder for later starts.

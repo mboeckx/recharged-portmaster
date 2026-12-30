@@ -1178,13 +1178,18 @@ std::optional<int> List::Bars(const char* label, int value, int min, int max, in
     // left arrow (the game's Audio Options, in a row).
     const float textRight = rows_.x1 - 22.0f, textWidth = 112.0f;
     const float rightArrow = textRight - textWidth - 12.0f - kArrowSize;
-    const float barsWidth = std::clamp(rows_.x1 - rows_.x0 - 470.0f - textWidth - 2.0f * kArrowSize, 180.0f, 420.0f);
-    const float barsRight = rightArrow - 14.0f, barsLeft = barsRight - barsWidth;
+    // (A narrow row, on a 4:3 screen: smaller bars, so they leave the label
+    // its place.)
+    const float barsRight = rightArrow - 14.0f;
+    const float labelRight = rows_.x0 + 24.0f + p_.TextWidth(fonts_.row, kRowSize, Upper(label).c_str());
+    const float wanted = std::clamp(rows_.x1 - rows_.x0 - 470.0f - textWidth - 2.0f * kArrowSize, 180.0f, 420.0f);
+    const float barsWidth = std::clamp(barsRight - labelRight - 34.0f - kArrowSize, 90.0f, wanted);
+    const float barsLeft = barsRight - barsWidth;
     const float leftArrow = barsLeft - 14.0f - kArrowSize;
     int next = value;
     if (Arrow(drawn, leftArrow, false, value > min)) next = value - step;
     if (Arrow(drawn, rightArrow, true, value < max)) next = value + step;
-    const float gap = bars > 12 ? 4.0f : 7.0f;
+    const float gap = std::min(bars > 12 ? 4.0f : 7.0f, barsWidth * 0.4f / float(bars));
     const float barWidth = (barsWidth - gap * float(bars - 1)) / float(bars);
     const int range = std::max(1, max - min);
     const int filled = int(std::lround(float(value - min) * float(bars) / float(range)));

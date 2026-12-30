@@ -107,13 +107,20 @@ inline int StretchPercent(int width, int height, int aspect_width, int aspect_he
 
 // display.resolution values, lowest first: the scale the game's EFB is drawn
 // at (0 for window, which follows the window's picture).
+#if defined(MSCHARGED_GLES)
+// (A handheld's: the screen's own, or smaller for its GPU; the others load too.)
+inline constexpr std::array<std::string_view, 3> kRenderResolutions{"0.5x", "0.75x", "window"};
+#else
 inline constexpr std::array<std::string_view, 5> kRenderResolutions{"native", "2x", "3x", "4x", "window"};
+#endif
 inline float RenderScale(std::string_view resolution)
 {
     if (resolution == "window") return 0.0f;
     if (resolution == "2x") return 2.0f;
     if (resolution == "3x") return 3.0f;
     if (resolution == "4x") return 4.0f;
+    if (resolution == "0.75x") return 0.75f;
+    if (resolution == "0.5x") return 0.5f;
     return 1.0f;
 }
 

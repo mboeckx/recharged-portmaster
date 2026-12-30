@@ -197,6 +197,41 @@ int main(int, char**) {
         Press(SDL_GAMEPAD_BUTTON_SOUTH, false);
         Until([] { return Report().button == 0; }, "A: not let go");
         Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_B, "A after a menu");
+        // The game says what is played: the match's controls with the pointer
+        // camera on (a hard hit leaves it on), a menu's with it off.
+        using mscharged::platform::SetDesktopMatch;
+        SetDesktopMatch(true, {});
+        WPADControlDpd(0, WPAD_DPD_STANDARD, nullptr);
+        Until([] { return WPADIsDpdEnabled(0); }, "The pointer camera did not start again");
+        Settle();
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_B, "A in a match with the camera on");
+        Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_A, "B in a match with the camera on");
+        Presses(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, WPAD_BUTTON_FS_C, "L1 in a match with the camera on");
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_RIGHT, "R1 in a match with the camera on");
+        Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_UP, "R1 with up, camera on", SDL_GAMEPAD_BUTTON_DPAD_UP);
+        // Off the ball A switches players as B does; another player's state is theirs.
+        SetDesktopMatch(true, {true, false, false, false});
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_A, "A off the ball");
+        Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_A, "B off the ball");
+        SetDesktopMatch(true, {false, true, true, true});
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_B, "A on the ball");
+        // One press stays what it was as the ball changes hands.
+        for (const bool off : {true, false}) {
+            SetDesktopMatch(true, {off, false, false, false});
+            const unsigned wii = off ? WPAD_BUTTON_A : WPAD_BUTTON_B;
+            Press(SDL_GAMEPAD_BUTTON_SOUTH, true);
+            Until([&] { return Report().button == wii; }, "A as the ball changes hands: not pressed");
+            SetDesktopMatch(true, {!off, false, false, false});
+            Settle();
+            Check(Report().button == wii, "A changed while it was held");
+            Press(SDL_GAMEPAD_BUTTON_SOUTH, false);
+            Until([] { return Report().button == 0; }, "A as the ball changes hands: not let go");
+        }
+        SetDesktopMatch(false, {});
+        WPADControlDpd(0, WPAD_DPD_DISABLE, nullptr);
+        Until([] { return !WPADIsDpdEnabled(0); }, "The pointer camera did not stop again");
+        Settle();
+        Presses(SDL_GAMEPAD_BUTTON_SOUTH, WPAD_BUTTON_A, "A in a film");
         mscharged::platform::ShutdownDesktopWpad();
         WPADShutdown();
         std::printf("Stickless pad: %u checks passed\n", checks);

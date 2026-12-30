@@ -121,7 +121,7 @@ struct Settings
 #endif
     // display.resolution: the game's 3D render size. window renders one pixel
     // per window pixel of the picture; native the Wii's 640x448; 2x-4x fixed
-    // multiples of it. Viewport and projection stay the game's own.
+    // multiples of it; 0.75x and 0.5x draw matches alone smaller. Viewport and projection stay the game's own.
     std::string resolution = "window";
     int master_volume = 100;
     // [audio] <group>_volume: each group of the game's sounds (kSoundGroups

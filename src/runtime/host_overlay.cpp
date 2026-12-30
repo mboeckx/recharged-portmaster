@@ -954,7 +954,7 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
     // frame, on top of everything.
     const bool cursors = menus_ && (menus_->GameCursorsToDraw() || menus_->FocusToDraw());
 #else
-    const bool cursors = false;
+    const bool cursors = bool(layer_);
 #endif
     const bool showing = performance_ || opacity > 0 || menus || hint || status || catchUp || scorebug || results
                       || side || cursors;
@@ -1151,6 +1151,8 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
     if (cursors) menus_->DrawFocus(float(surface_width), float(surface_height));
     if (cursors) menus_->DrawGameCursors(float(surface_width), float(surface_height));
+#else
+    if (layer_) layer_(ImGui::GetForegroundDrawList(), messageFont_);
 #endif
     aurora_imgui_end_overlay();
     drawn_ = true;

@@ -48,6 +48,10 @@
     "options": "OPTIONEN",
     "quit": "RECHARGED BEENDEN"
   },
+  "handheld": {
+    "back": "Zurück zum Spiel",
+    "keys": "Steuerkreuz: wählen und ändern   A: weiter   B: zurück"
+  },
   "quit": {
     "title": "BEENDEN",
     "note": "Recharged beenden? Das Spiel wird geschlossen.",
@@ -101,6 +105,7 @@
     "rendering": "RENDERING",
     "resolution": "3D-Auflösung",
     "resolution_about": "Voll zeichnet das 3D in {{full}}, Nativ in der Wii-Auflösung {{native}}.",
+    "resolution_match": "Auflösung im Spiel",
     "resolution_full": "Voll",
     "resolution_native": "Nativ",
     "performance_numbers": "Leistungswerte",

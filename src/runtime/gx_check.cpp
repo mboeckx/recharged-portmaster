@@ -242,6 +242,7 @@ int main(int argc, char** argv)
     {
         unsigned frames = 180;
         std::string backend = "auto";
+        float render_scale = -1.0f; // --render-scale=N: display.resolution's (0.5, 0.75; 0: the window's)
         float outline_width = 2.0f; // --outline-width=N, with --cel: pixels of a 480-line picture
         bool pipelines = false, stream = false, cel = false, simple = false, interactive = false, resize = false, optimized_device = false;
         for (int i = 1; i < argc; ++i)
@@ -252,6 +253,7 @@ int main(int argc, char** argv)
 #if defined(MSCHARGED_GLES)
             else if (arg == "--pipelines") pipelines = true;
             else if (arg == "--cel") cel = true;
+            else if (arg.starts_with("--render-scale=")) render_scale = std::stof(std::string(arg.substr(15)));
             else if (arg.starts_with("--outline-width=")) outline_width = std::stof(std::string(arg.substr(16)));
             else if (arg == "--stream") stream = true;
             else if (arg == "--cel-simple") cel = simple = true;
@@ -318,6 +320,7 @@ int main(int argc, char** argv)
         GXInitTexObj(&stripes, checks.data(), 256, 256, GX_TF_RGBA8, GX_REPEAT, GX_REPEAT, GX_TRUE);
         GXInitTexObjLOD(&stripes, GX_LIN_MIP_LIN, GX_LINEAR, 0, 5, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
         aurora_set_cel_look(cel, cel);
+        if (render_scale >= 0.0f) { VILockAspectRatio(4, 3); VISetFrameBufferScale(render_scale); }
         aurora_set_cel_outline_width(outline_width);
         aurora_set_texture_limit(simple ? 64 : 0, simple ? 128 : 0);
 #endif
