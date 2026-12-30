@@ -121,6 +121,8 @@
     "cel_shading_about": "Characters are lit in steps, like a cartoon.",
     "outlines": "Outlines",
     "outlines_about": "A dark outline around the characters.",
+    "outline_thickness": "Outline thickness",
+    "outline_thickness_about": "How wide the characters' outline is.",
     "simple_textures": "Simple textures",
     "simple_textures_about": "Small textures in 3D scenes, for a higher frame rate. Menus stay sharp. From the next match.",
     "motion": "MOTION",

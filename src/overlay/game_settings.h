@@ -34,6 +34,7 @@ struct GameSettingsModel
     bool performance_mode = false;    // lighter stadiums, from the next match
 #if defined(MSCHARGED_GLES)
     bool cel_shading = false, outlines = false; // the characters' cel look
+    int outline_thickness = 100;                // percent
     bool simple_textures = false;               // from the next match
 #endif
     // The picture's style: 0 modern, 1 the original TV's; modern pictures
@@ -247,6 +248,7 @@ enum class GameSetting
 #if defined(MSCHARGED_GLES)
     CelShading,
     Outlines,
+    OutlineThickness, // value: percent
     SimpleTextures,
 #endif
     PictureStyle,      // value: 0 modern, 1 original TV

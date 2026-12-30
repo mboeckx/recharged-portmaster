@@ -8,3 +8,4 @@
 0008-decode-movies-with-the-programs-neon-decoder.patch
 0009-let-go-of-movie-frames-on-handhelds.patch
 0010-vertex-shaders-that-read-less-and-never-branch-for-it.patch
+0011-set-how-wide-the-outlines-are.patch

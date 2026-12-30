@@ -121,6 +121,8 @@
     "cel_shading_about": "Figuren werden in Stufen beleuchtet, wie im Zeichentrick.",
     "outlines": "Umrisse",
     "outlines_about": "Ein dunkler Umriss um die Figuren.",
+    "outline_thickness": "Umrissstärke",
+    "outline_thickness_about": "Wie breit der Umriss der Figuren ist.",
     "simple_textures": "Einfache Texturen",
     "simple_textures_about": "Kleine Texturen in 3D-Szenen für eine höhere Bildrate. Menüs bleiben scharf. Ab dem nächsten Spiel.",
     "motion": "BEWEGUNG",

@@ -87,6 +87,8 @@ struct Device {
     bool stickless = false;
     bool stickless_menu = false; // A and B are the menus'
     float dpad_seconds = 0;
+    // Its D-pad for the game's menus (TakeDesktopDpad).
+    unsigned dpad_held = 0, dpad_pressed = 0;
     // This pad's profile: its buttons and sticks.
     mscharged::platform::GamepadProfile profile{mscharged::platform::DefaultGamepadBindings()};
 };
@@ -1193,6 +1195,14 @@ void ServiceDesktopWpad() {
                 && SDL_GetGamepadButton(pad->input, SDL_GAMEPAD_BUTTON_RIGHT_STICK))
             buttons[mscharged::GamepadActionHome - mscharged::GamepadActionA] = true;
         const bool pages = mscharged::platform::NativeWpadPanelHeld();
+        if (pad->stickless) {
+            unsigned held = 0;
+            if (pad_focused && !pages)
+                for (int n = 0; n < 4; ++n)
+                    if (SDL_GetGamepadButton(pad->input, SDL_GamepadButton(SDL_GAMEPAD_BUTTON_DPAD_UP + n))) held |= 1u << n;
+            pad->dpad_pressed = pages ? 0 : pad->dpad_pressed | (held & ~pad->dpad_held);
+            pad->dpad_held = held;
+        }
         if (pad->stickless && pad_focused) SticklessButtons(*pad, buttons, pages);
         if (!state.settings.gamepad_players) { Report(*pad, buttons, now); continue; }
         if (pad->channel < 0) {
@@ -1213,6 +1223,19 @@ void ServiceDesktopWpad() {
         const auto pointer = GamepadPointer(state, *pad, pad_focused && !(pad->stickless && pages), now);
         Report(*pad, buttons, now, pad->dpd_source.generation ? &pointer : nullptr, &nunchuk);
     }
+}
+DesktopDpad TakeDesktopDpad(int channel) {
+    auto& state = Get();
+    DesktopDpad result;
+    if (!state.ready || !state.settings.gamepad_players) return result;
+    RequireOwner();
+    for (auto& pad : state.pads) {
+        if (!pad || !pad->stickless) continue;
+        if ((pad->channel >= 0 ? pad->channel : GetNativeWpadChannel(pad->virtual_id)) != channel) continue;
+        result = {true, pad->dpad_held, std::exchange(pad->dpad_pressed, 0u)};
+        break;
+    }
+    return result;
 }
 int DesktopKeyboardWpadChannel() {
     auto& state = Get();

@@ -135,6 +135,14 @@ struct ChargedMenuSnapshot
     float main_pointer_x, main_pointer_y;
     unsigned main_presses;
     float main_press_x, main_press_y;
+    // The button each player without a pointer has the focus on in the game's
+    // menus (charged_menu_dpad, tweak patch 0146), its corners around it in
+    // front end units; the host draws a frame around it.
+    struct Focus
+    {
+        int shown;
+        float x[4], y[4];
+    } focus[4];
     // The game's online menu is on top and at rest, undrawn, with Recharged's
     // menus on (issue #219, tweak patch 0122): Recharged's ONLINE stands in for
     // it, its BACK out to the main menu (CHARGED_MENU_BACK). Not while the
@@ -324,6 +332,15 @@ typedef bool (*ChargedMenuLadderFunction)(const struct ChargedLadderRow* rows, i
 // Game module entry: what the game's online menu tells of the player from
 // now on (copied). False when `size` does not match this build's struct.
 typedef bool (*ChargedMenuHubFunction)(const struct ChargedHubStanding* standing, unsigned size);
+// Game module entry, each host frame: the players whose pads have no stick
+// work the game's menus with their D-pads, no pointer: the directions held and
+// those that went down since the last call (1 up, 2 down, 4 left, 8 right).
+struct ChargedMenuDpad
+{
+    int focus[4]; // this player has a focus, no pointer
+    unsigned held[4], pressed[4];
+};
+typedef void (*ChargedMenuDpadFunction)(const struct ChargedMenuDpad* dpad, unsigned size);
 #ifdef __cplusplus
 }
 

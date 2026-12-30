@@ -41,6 +41,7 @@ void EnsureDefaultConfig()
                << "antialiasing = off\n"
                << "cel_shading = true\n"
                << "outlines = true\n"
+               << "outline_thickness = 100\n"
                << "simple_textures = true\n";
         output.close();
         if (!output)

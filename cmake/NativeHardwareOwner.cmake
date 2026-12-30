@@ -34,6 +34,9 @@ endif()
 # Native SDK ownership/desktop raw transport, without a game input manager.
 # A handheld's pad without sticks; built on its own (BUILD_TESTING is off there).
 if(MSCHARGED_GLES)
+    add_executable(menu_focus_tests EXCLUDE_FROM_ALL tests/menu_focus.cpp)
+    target_compile_features(menu_focus_tests PRIVATE cxx_std_20)
+    target_include_directories(menu_focus_tests PRIVATE src)
     add_executable(stickless_pad_tests EXCLUDE_FROM_ALL tests/stickless_pad.cpp)
     target_compile_features(stickless_pad_tests PRIVATE cxx_std_20)
     target_compile_definitions(stickless_pad_tests PRIVATE MSCHARGED_NATIVE=1 TARGET_PC=1 AURORA_WII_CLOCK=1)

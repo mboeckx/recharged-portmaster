@@ -242,6 +242,7 @@ int main(int argc, char** argv)
     {
         unsigned frames = 180;
         std::string backend = "auto";
+        float outline_width = 2.0f; // --outline-width=N, with --cel: pixels of a 480-line picture
         bool pipelines = false, stream = false, cel = false, simple = false, interactive = false, resize = false, optimized_device = false;
         for (int i = 1; i < argc; ++i)
         {
@@ -251,6 +252,7 @@ int main(int argc, char** argv)
 #if defined(MSCHARGED_GLES)
             else if (arg == "--pipelines") pipelines = true;
             else if (arg == "--cel") cel = true;
+            else if (arg.starts_with("--outline-width=")) outline_width = std::stof(std::string(arg.substr(16)));
             else if (arg == "--stream") stream = true;
             else if (arg == "--cel-simple") cel = simple = true;
 #endif
@@ -316,6 +318,7 @@ int main(int argc, char** argv)
         GXInitTexObj(&stripes, checks.data(), 256, 256, GX_TF_RGBA8, GX_REPEAT, GX_REPEAT, GX_TRUE);
         GXInitTexObjLOD(&stripes, GX_LIN_MIP_LIN, GX_LINEAR, 0, 5, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
         aurora_set_cel_look(cel, cel);
+        aurora_set_cel_outline_width(outline_width);
         aurora_set_texture_limit(simple ? 64 : 0, simple ? 128 : 0);
 #endif
         GXTexObj texture{};

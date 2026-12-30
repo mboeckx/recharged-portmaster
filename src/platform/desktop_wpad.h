@@ -114,6 +114,12 @@ struct DesktopWpadSettings {
 void InitializeDesktopWpad(SDL_Window* window, DesktopWpadSettings settings);
 void ServiceDesktopWpad();
 void ShutdownDesktopWpad();
+// The D-pad of the pad without sticks that plays on `channel`, for the game's
+// own menus (menu_focus.h), in FocusDirection bits: held now, and what went
+// down since the last call. `focus` false: no such pad; nothing is held while
+// Recharged's pages take it.
+struct DesktopDpad { bool focus{}; unsigned held{}, pressed{}; };
+DesktopDpad TakeDesktopDpad(int channel);
 // The WPAD channel (player - 1) the keyboard & mouse remote plays on, or -1.
 int DesktopKeyboardWpadChannel();
 // Whether the mouse points in the game: for the keyboard & mouse player, or

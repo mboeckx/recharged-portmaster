@@ -1,0 +1,387 @@
+From: mscharged-port
+Subject: Menus without a pointer for a pad without sticks
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+A pad without sticks has a focus in the game's menus instead of a pointer: every
+listener asks the port whether it has the focus of the player whose pointer event
+it gets, and a focused one behaves as if the pointer was in its middle
+(src/platform/menu_focus.h moves the focus). No hand shows, B is BACK, and the
+captains' and sidekicks' screens say which of their buttons can be pressed.
+
+diff --git a/include/Game/FE/fePointer.h b/include/Game/FE/fePointer.h
+index 989bd7ac..132d4526 100644
+--- a/include/Game/FE/fePointer.h
++++ b/include/Game/FE/fePointer.h
+@@ -83,6 +83,10 @@ public:
+     virtual float GetMaxX() const;
+     virtual float GetMaxY() const;
+     virtual float GetMinY() const;
++#if defined(MSCHARGED_TWEAKS)
++    // -1: the player points; else whether they have the focus here.
++    int AskFocus(int index) const;
++#endif
+ 
+ private:
+     /* 0x84 */ float mMinX;
+diff --git a/include/mscharged_tweaks.h b/include/mscharged_tweaks.h
+index fa09c761..dfec6328 100644
+--- a/include/mscharged_tweaks.h
++++ b/include/mscharged_tweaks.h
+@@ -250,6 +250,29 @@ void mscharged_tweak_menus_frame(void);
+ // community's badge) take them as well (tweak patch 0110); the menu keeps
+ // them.
+ void mscharged_tweak_main_menu_pointer(int pad, float x, float y, bool valid, bool pressed);
++// A player whose pad has no stick works the game's menus without a pointer
++// (tweak patch 0146). Every listener a menu asks about its player's pointer
++// event is a target, where it lies in front end units (its middle, half its
++// size, its lean in radians); the D-pad moves the focus among them. -1: this
++// player points; else whether the pointer counts as on this target (1) or as
++// nowhere (0). `gone`: the listener is destroyed.
++int mscharged_tweak_menu_target(int pad, const void* target, float x, float y, float half_x, float half_y,
++                                float lean);
++void mscharged_tweak_menu_target_gone(const void* target);
++// What the listeners asked about next are, until it is called again (then
++// MSCHARGED_MENU_TARGET_NORMAL): not to be pressed now; the next thing to
++// press, which takes the focus as it appears; or no menu's first choice.
++enum
++{
++    MSCHARGED_MENU_TARGET_NORMAL = 0,
++    MSCHARGED_MENU_TARGET_IDLE = 1,
++    MSCHARGED_MENU_TARGET_PREFERRED = 2,
++    MSCHARGED_MENU_TARGET_SECONDARY = 3,
++};
++void mscharged_tweak_menu_target_kind(int kind);
++// Whether this player's menus have a focus in place of a pointer, and where it
++// is (nowhere: -999, as the game's own invalid position).
++bool mscharged_tweak_menu_focus(int pad, float* x, float* y);
+ // The game's online menu, on top and at rest, waits: Recharged's trophy room
+ // shows the front end's world in its place, and its buttons, its Back and
+ // its friends' invitations do nothing meanwhile.
+diff --git a/src/Game/FE/feBackButton.cpp b/src/Game/FE/feBackButton.cpp
+index 4e8de4b9..017041b8 100644
+--- a/src/Game/FE/feBackButton.cpp
++++ b/src/Game/FE/feBackButton.cpp
+@@ -12,6 +12,8 @@
+ #include "NL/nlBind.h"
+ #include "NL/nlString.h"
+ #include "Game/BaseGameSceneManager.h"
++#include "Game/FE/feInput.h"
++#include "mscharged_tweaks.h"
+ 
+ 
+ 
+@@ -94,7 +96,19 @@ bool FEBackButton::UpdateBackButton(FEPointerEvent event, float)
+     }
+ 
+     mPointerInside[event.mIndex] = false;
++#if defined(MSCHARGED_TWEAKS)
++    // With a focus in place of the pointer, B is BACK wherever the focus is.
++    float focusX, focusY;
++    const bool focused = mscharged_tweak_menu_focus(event.mIndex, &focusX, &focusY);
++    if (focused && g_pFEInput->m_InputLockDepth == 0
++        && g_pFEInput->JustPressed((eFEINPUT_PAD)event.mIndex, 31, true, 0))
++        OnPointerPress(event.mIndex, mContext);
++    mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_SECONDARY);
++#endif
+     HandlePointerEvent(&event);
++#if defined(MSCHARGED_TWEAKS)
++    mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+ 
+     BaseGameSceneManager* manager = GameSceneManager::Instance();
+     if (manager == 0)
+diff --git a/src/Game/FE/feDPD.cpp b/src/Game/FE/feDPD.cpp
+index 2aabf51f..659f40b8 100644
+--- a/src/Game/FE/feDPD.cpp
++++ b/src/Game/FE/feDPD.cpp
+@@ -20,6 +20,7 @@
+ #include "NL/plat/DPDData.h"
+ #include "decomp.h"
+ #include "Game/SharedStaticStorage.h"
++#include "mscharged_tweaks.h"
+ 
+ TLComponentInstance* gFEPointerInstances[4];
+ nlVector2 gFEPointerPositions[4];
+@@ -141,6 +142,14 @@ nlVector2 GetPointerPosition(int pad, u16* angle, u8* valid)
+         return invalidPosition;
+     }
+ 
++#if defined(MSCHARGED_TWEAKS)
++    // A pad without a stick has a focus in the menus, no pointer.
++    if (mscharged_tweak_menu_focus(pad, &position.x, &position.y))
++    {
++        *angle = 0;
++        return position;
++    }
++#endif
+     return gFEPointerPositions[pad];
+ }
+ 
+diff --git a/src/Game/FE/fePageControls.cpp b/src/Game/FE/fePageControls.cpp
+index d8277717..01795f0d 100644
+--- a/src/Game/FE/fePageControls.cpp
++++ b/src/Game/FE/fePageControls.cpp
+@@ -12,6 +12,7 @@
+ #include "Game/FE/tlComponentInstance.h"
+ #include "Game/FE/tlSlide.h"
+ #include "NL/nlBind.h"
++#include "mscharged_tweaks.h"
+ 
+ 
+ /**
+@@ -76,7 +77,14 @@ void FEPageControls::Update(FEPointerEvent event, float fDeltaT)
+     {
+         mPointerPressed[i] = false;
+         mPadPressed[i] = false;
++#if defined(MSCHARGED_TWEAKS)
++        mscharged_tweak_menu_target_kind(mButtonInstances[i]->m_bVisible ? MSCHARGED_MENU_TARGET_SECONDARY
++                                                                           : MSCHARGED_MENU_TARGET_IDLE);
++#endif
+         mButtons[i].HandlePointerEvent(&event);
++#if defined(MSCHARGED_TWEAKS)
++        mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+     }
+     if (mPointerInside[mHeldButton] && mPointerHeld)
+     {
+diff --git a/src/Game/FE/fePointer.cpp b/src/Game/FE/fePointer.cpp
+index 0f0431b2..00f51ae1 100644
+--- a/src/Game/FE/fePointer.cpp
++++ b/src/Game/FE/fePointer.cpp
+@@ -14,6 +14,7 @@
+ #include "NL/nlBasicString.h"
+ #include "NL/nlFont.h"
+ #include "NL/nlstring_tmpl.h"
++#include "mscharged_tweaks.h"
+ 
+ nlVector2 MeasurePointerText(TLTextInstance* text);
+ nlVector2 MeasurePointerInstanceList(TLInstance* first);
+@@ -29,6 +30,9 @@ FEPointerListener::FEPointerListener(void* context)
+ FEPointerListener::~FEPointerListener()
+ {
+     g_pFEPointerManager->UnregisterListener(this);
++#if defined(MSCHARGED_TWEAKS)
++    mscharged_tweak_menu_target_gone(this);
++#endif
+ }
+ 
+ void FEPointerListener::ProcessPointerEvent(const FEPointerEvent* event)
+@@ -38,6 +42,41 @@ void FEPointerListener::ProcessPointerEvent(const FEPointerEvent* event)
+         return;
+     }
+ 
++#if defined(MSCHARGED_TWEAKS)
++    // A pad without a stick: the focus stands in for the pointer. A focused
++    // listener has the pointer in its middle, the others have it nowhere (all
++    // listeners are regions).
++    const int focus = static_cast<const FEPointerRegion*>(this)->AskFocus(event->mIndex);
++    if (focus >= 0)
++    {
++        const bool before = mPreviousEvents[event->mIndex].mPosition.x > -9000.0f;
++        if (focus != 0)
++        {
++            if (!before)
++                OnPointerEnter(event->mIndex, mContext);
++            OnPointerUpdate(event->mIndex, mContext);
++            OnPointerInside(event->mIndex, mContext);
++            if (event->mPressed)
++                OnPointerPress(event->mIndex, mContext);
++            if (event->mAuxiliaryTriggered)
++                OnPointerAuxiliaryAction(event->mIndex, mContext);
++        }
++        else if (before)
++            OnPointerLeave(event->mIndex, mContext);
++        if (event->mReleased)
++            OnPointerRelease(event->mIndex, mContext);
++        // (As Disable leaves it where the focus is not. A press that disabled
++        // the listener has it left already.)
++        if (!mDisabled)
++        {
++            mPreviousEvents[event->mIndex] = *event;
++            mPreviousEvents[event->mIndex].mPosition.x = focus != 0 ? 0.0f : -9999.9f;
++            mPreviousEvents[event->mIndex].mPosition.y = focus != 0 ? 0.0f : -9999.9f;
++        }
++        return;
++    }
++#endif
++
+     if (ContainsPoint(event->mPosition))
+     {
+         if (!ContainsPoint(mPreviousEvents[event->mIndex].mPosition))
+@@ -193,6 +232,26 @@ void FEPointerRegion::SetInstanceBounds(TLInstance* instance, bool useRotation,
+     }
+ }
+ 
++#if defined(MSCHARGED_TWEAKS)
++int FEPointerRegion::AskFocus(int index) const
++{
++    // The region leans around its pivot; ContainsPoint turns the point back.
++    float x = (mMinX + mMaxX) * 0.5f;
++    float y = (mMinY + mMaxY) * 0.5f;
++    if (mRotation != 0.0f)
++    {
++        const float sine = nlSin(RadToAng16(mRotation));
++        const float cosine = nlSin((unsigned short)(RadToAng16(mRotation) + 0x4000));
++        const float fromX = x - mPivot.x;
++        const float fromY = y - mPivot.y;
++        x = mPivot.x + fromX * cosine - fromY * sine;
++        y = mPivot.y + fromX * sine + fromY * cosine;
++    }
++    return mscharged_tweak_menu_target(index, static_cast<const FEPointerListener*>(this), x, y,
++        (mMaxX - mMinX) * 0.5f, (mMaxY - mMinY) * 0.5f, mRotation);
++}
++#endif
++
+ bool FEPointerRegion::ContainsPoint(nlVector2 position) const
+ {
+     if (mRotation == 0.0f)
+diff --git a/src/Game/FE/feScrollBar.cpp b/src/Game/FE/feScrollBar.cpp
+index ed04aa61..3542fb1b 100644
+--- a/src/Game/FE/feScrollBar.cpp
++++ b/src/Game/FE/feScrollBar.cpp
+@@ -14,6 +14,7 @@
+ #include "NL/nlBind.h"
+ #include "NL/nlString.h"
+ #include "Game/FE/tlDefault.h"
++#include "mscharged_tweaks.h"
+ 
+ 
+ FEScrollBar::FEScrollBar()
+@@ -61,8 +62,14 @@ void FEScrollBar::Update(FEPointerEvent event, float dt)
+         return;
+     if (mScrolling[0] || mScrolling[1])
+         mRepeatTimer += dt;
++#if defined(MSCHARGED_TWEAKS)
++    mscharged_tweak_menu_target_kind(mMaxValue > 0 ? MSCHARGED_MENU_TARGET_SECONDARY : MSCHARGED_MENU_TARGET_IDLE);
++#endif
+     mButtons[0].HandlePointerEvent(&event);
+     mButtons[1].HandlePointerEvent(&event);
++#if defined(MSCHARGED_TWEAKS)
++    mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+     eFEINPUT_PAD pad = (eFEINPUT_PAD)event.mIndex;
+     if (g_pFEInput->JustPressed(pad, 13, true, 0) && !mPointerPressed[0] && !mPointerPressed[1])
+         OnPadPress(event.mIndex, (void*)0);
+diff --git a/src/Game/SH/SHChooseCaptains.cpp b/src/Game/SH/SHChooseCaptains.cpp
+index 7571aa86..3a002473 100644
+--- a/src/Game/SH/SHChooseCaptains.cpp
++++ b/src/Game/SH/SHChooseCaptains.cpp
+@@ -498,11 +498,43 @@ void ChooseCaptainsSceneV2::Update(float dt)
+         event.mIndex = i;
+         event.mPosition = GetPointerPosition(i, &valid);
+         event.mPressed = g_pFEInput->JustPressed((eFEINPUT_PAD)i, 0x1E, true, 0);
++#if defined(MSCHARGED_TWEAKS)
++        // For a focus: the captains while this pad chooses a side's, those it
++        // can have; else the sides nobody chooses for, first one without a
++        // captain, then DONE.
++        const int choosing = GetSide(i);
++        for (int button = 0; button < 12; ++button)
++        {
++            const int captain = sCaptainButtonSelectionOrder[button];
++            int kind = MSCHARGED_MENU_TARGET_NORMAL;
++            if (choosing == -1 || (captain == 9 && !IsBowserJrUnlocked()) || (captain == 10 && !IsDiddyKongUnlocked())
++                || (captain == 11 && !IsPeteyUnlocked())
++                || (mSelectedCaptains[choosing ? HOME : AWAY] == button && mConfirmed[choosing ? HOME : AWAY]
++                    && !MirrorMatchSelection(mSceneType))
++                || (NetworkDraft::Instance()->mState != NET_DRAFT_IDLE
++                    && NetworkDraft::Instance()->IsCaptainTaken(captain)))
++                kind = MSCHARGED_MENU_TARGET_IDLE;
++            else if (mSelectedCaptains[choosing] == button)
++                kind = MSCHARGED_MENU_TARGET_PREFERRED;
++            mscharged_tweak_menu_target_kind(kind);
++            mCaptainButtons[button].HandlePointerEvent(&event);
++        }
++        for (int side = 0; side < 2; ++side)
++        {
++            mscharged_tweak_menu_target_kind(choosing != -1 || mSidePads[side] != -1 ? MSCHARGED_MENU_TARGET_IDLE
++                    : !mConfirmed[side] ? MSCHARGED_MENU_TARGET_PREFERRED : MSCHARGED_MENU_TARGET_NORMAL);
++            mSelectButtons[side].HandlePointerEvent(&event);
++        }
++        mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_PREFERRED);
++        mDoneButton.HandlePointerEvent(&event);
++        mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_NORMAL);
++#else
+         for (int button = 0; button < 12; ++button)
+             mCaptainButtons[button].HandlePointerEvent(&event);
+         for (int side = 0; side < 2; ++side)
+             mSelectButtons[side].HandlePointerEvent(&event);
+         mDoneButton.HandlePointerEvent(&event);
++#endif
+         if (mInputSuppressed)
+             return;
+         if (!NetworkDraft::Instance()->IsDraftActive())
+diff --git a/src/Game/SH/SHChooseSidekicks.cpp b/src/Game/SH/SHChooseSidekicks.cpp
+index 0454737a..ceb7544f 100644
+--- a/src/Game/SH/SHChooseSidekicks.cpp
++++ b/src/Game/SH/SHChooseSidekicks.cpp
+@@ -515,18 +515,35 @@ void ChooseSidekicksSceneV2::Update(float dt)
+         event.mIndex = i;
+         event.mPosition = GetPointerPosition(i, &valid);
+         event.mPressed = g_pFEInput->JustPressed((eFEINPUT_PAD)i, 0x1E, true, 0);
++#if defined(MSCHARGED_TWEAKS)
++        // For a focus: the sidekicks while this pad fills a place, else the
++        // places and buttons of the sides nobody chooses for.
++        const int choosing = GetSide(i);
++        mscharged_tweak_menu_target_kind(choosing == -1 || mSelectedSlots[choosing] == -1 ? MSCHARGED_MENU_TARGET_IDLE
++                                                                                          : MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+         for (int button = 0; button < 8; ++button)
+             mSidekickButtons[button].HandlePointerEvent(&event);
+         for (int side = 0; side < 2; ++side)
+         {
++#if defined(MSCHARGED_TWEAKS)
++            const bool idle = choosing != -1 || mSidePads[side] != -1;
++            mscharged_tweak_menu_target_kind(idle ? MSCHARGED_MENU_TARGET_IDLE : MSCHARGED_MENU_TARGET_SECONDARY);
++#endif
+             mRandomButtons[side].HandlePointerEvent(&event);
+             mSelectButtons[side].HandlePointerEvent(&event);
++#if defined(MSCHARGED_TWEAKS)
++            mscharged_tweak_menu_target_kind(idle ? MSCHARGED_MENU_TARGET_IDLE : MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+             for (int slot = 0; slot < 3; ++slot)
+             {
+                 mSlotButtons[side][slot].HandlePointerEvent(&event);
+                 mSlotClickButtons[side][slot].HandlePointerEvent(&event);
+             }
+         }
++#if defined(MSCHARGED_TWEAKS)
++        mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+         mDoneButton.HandlePointerEvent(&event);
+         if (mSelectionMade)
+             return;
+diff --git a/src/Game/SH/SHChooseSides.cpp b/src/Game/SH/SHChooseSides.cpp
+index 3aaddb42..1731f74e 100644
+--- a/src/Game/SH/SHChooseSides.cpp
++++ b/src/Game/SH/SHChooseSides.cpp
+@@ -480,7 +480,13 @@ void SHChooseSides2::Update(float fDeltaT)
+             }
+         }
+ 
++#if defined(MSCHARGED_TWEAKS)
++        mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_PREFERRED);
++#endif
+         mHomeAwayComponent.HandlePointerEvent(&event);
++#if defined(MSCHARGED_TWEAKS)
++        mscharged_tweak_menu_target_kind(MSCHARGED_MENU_TARGET_NORMAL);
++#endif
+         mControllerComponents[0].HandlePointerEvent(&event);
+         mControllerComponents[1].HandlePointerEvent(&event);
+ 
+diff --git a/src/Game/SH/SHNavigation.cpp b/src/Game/SH/SHNavigation.cpp
+index 514ba783..5a42fa32 100644
+--- a/src/Game/SH/SHNavigation.cpp
++++ b/src/Game/SH/SHNavigation.cpp
+@@ -150,6 +150,12 @@ void SHNavigation::Update(float fDeltaT)
+                 0.0f, 0.0f, AngUnitsToRad_fromUnsignedShort((u16)-angle));
+         }
+         mPointerInstances[index]->m_bVisible = valid && !sPointerHidden;
++#if defined(MSCHARGED_TWEAKS)
++        // No hand where the D-pad moves a focus.
++        float focusX, focusY;
++        if (mscharged_tweak_menu_focus(index, &focusX, &focusY))
++            mPointerInstances[index]->m_bVisible = false;
++#endif
+     }
+ 
+     if (mTransitionPlaying)

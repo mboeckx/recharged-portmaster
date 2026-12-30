@@ -103,10 +103,13 @@ struct Settings
 #if defined(MSCHARGED_GLES)
     // Handhelds: display.cel_shading lights characters in steps,
     // display.outlines draws a dark rim around them, and
+    // display.outline_thickness says how wide (percent; 100: two pixels of a
+    // 480-line picture), and
     // display.simple_textures draws the 3D scene with small textures (menus,
     // fonts and movies stay sharp), which a small GPU draws much faster.
     bool cel_shading = true;
     bool outlines = true;
+    int outline_thickness = 100;
     bool simple_textures = true;
 #endif
     // display.antialiasing: off, fxaa, 4x (multisampling of the game's frame),

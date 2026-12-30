@@ -155,6 +155,39 @@ int main(int, char**) {
         Presses(SDL_GAMEPAD_BUTTON_EAST, WPAD_BUTTON_B, "B in a menu");
         Presses(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, WPAD_BUTTON_MINUS, "L1 in a menu");
         Presses(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, WPAD_BUTTON_PLUS, "R1 in a menu");
+        // The D-pad for the game's menus: held, and each press told once, also
+        // one that was let go before it was asked for.
+        const auto dpad = [] { return mscharged::platform::TakeDesktopDpad(0); };
+        dpad();
+        Check(dpad().focus && !mscharged::platform::TakeDesktopDpad(1).focus, "The pad without sticks has no focus");
+        for (const auto& [button, bit] : {std::pair{SDL_GAMEPAD_BUTTON_DPAD_UP, 1u}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 2u},
+                                          {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 4u}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 8u}}) {
+            Press(button, true);
+            Settle();
+            const auto held = dpad();
+            Check(held.held == bit && held.pressed == bit, "The D-pad's direction in a menu");
+            Settle();
+            Check(dpad().held == bit && dpad().pressed == 0, "A held direction is no new press");
+            Press(button, false);
+            Settle();
+            Check(dpad().held == 0, "A direction let go");
+            Press(button, true);
+            Settle();
+            Press(button, false);
+            Settle();
+            const auto tapped = dpad();
+            Check(tapped.held == 0 && tapped.pressed == bit, "A tap between two frames is lost");
+        }
+        // Recharged's pages take the D-pad while they show.
+        mscharged::platform::SetNativeWpadPanelHold(true);
+        Settle();
+        Press(SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+        Settle();
+        Check(dpad().held == 0 && dpad().pressed == 0, "The D-pad moves the menu under a page");
+        Press(SDL_GAMEPAD_BUTTON_DPAD_UP, false);
+        Settle();
+        mscharged::platform::SetNativeWpadPanelHold(false);
+        Settle();
         Press(SDL_GAMEPAD_BUTTON_SOUTH, true);
         Until([] { return Report().button == WPAD_BUTTON_A; }, "A in a menu: not pressed");
         WPADControlDpd(0, WPAD_DPD_DISABLE, nullptr);

@@ -192,6 +192,7 @@ namespace {
 void ApplyHandheldLook(const mscharged::Settings& settings)
 {
     aurora_set_cel_look(settings.cel_shading,settings.outlines);
+    aurora_set_cel_outline_width(2.0f*float(settings.outline_thickness)/100.0f);
     aurora_set_texture_limit(settings.simple_textures?64u:0u,settings.simple_textures?128u:0u);
 }
 }
@@ -1955,6 +1956,9 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // place of their board's (tweak patch 0102).
         auto menuHub=reinterpret_cast<ChargedMenuHubFunction>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_menu_hub"));
+        // A pad without sticks moves a focus in the game's menus (tweak patch 0146).
+        auto menuDpad=reinterpret_cast<ChargedMenuDpadFunction>(
+            mscharged::platform::FindNativeModuleSymbol(module,"charged_menu_dpad"));
         std::optional<mscharged::platform::DiscordPresence> discordPresence;
         std::optional<mscharged::platform::GamePresence> gamePresence;
         const bool discordOwnApplication=!launch.settings.discord_application_id.empty();
@@ -3998,6 +4002,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
 #if defined(MSCHARGED_GLES)
             settings.cel_shading=launch.settings.cel_shading;
             settings.outlines=launch.settings.outlines;
+            settings.outline_thickness=launch.settings.outline_thickness;
             settings.simple_textures=launch.settings.simple_textures;
 #endif
             settings.picture_style=launch.settings.picture=="soft" ? 1 : 0;
@@ -4273,6 +4278,14 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 launch.settings.outlines=on;
                 ApplyHandheldLook(launch.settings);
                 save=[on](mscharged::Settings& s) { s.outlines=on; };
+                break;
+            case GameSetting::OutlineThickness:
+                launch.settings.outline_thickness=std::clamp(change.value,mscharged::kMinOutlineThickness,
+                    mscharged::kMaxOutlineThickness);
+                ApplyHandheldLook(launch.settings);
+                save=[thickness=launch.settings.outline_thickness](mscharged::Settings& s) {
+                    s.outline_thickness=thickness;
+                };
                 break;
             case GameSetting::SimpleTextures:
                 launch.settings.simple_textures=on;
@@ -6949,6 +6962,16 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 }
             }
             const auto now=std::chrono::steady_clock::now();
+            if(menuDpad) {
+                ChargedMenuDpad dpad{};
+                for(int channel=0;channel<4;++channel) {
+                    const auto pad=mscharged::platform::TakeDesktopDpad(channel);
+                    dpad.focus[channel]=pad.focus;
+                    dpad.held[channel]=pad.held;
+                    dpad.pressed[channel]=pad.pressed;
+                }
+                menuDpad(&dpad,sizeof dpad);
+            }
             if(framePacing) framePacing->Update(now);
             serviceChallengeCard(now);
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)

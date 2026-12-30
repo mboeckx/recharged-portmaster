@@ -103,6 +103,8 @@ inline constexpr int kDefaultPointerSpeed = 200;
 inline constexpr int kDefaultPointerSpeed = 100;
 #endif
 inline constexpr int kMinPointerSpeed = 25, kMaxPointerSpeed = 300;
+// display.outline_thickness, percent (handhelds).
+inline constexpr int kMinOutlineThickness = 25, kMaxOutlineThickness = 300;
 // Gyro pointer speed in percent: at 100 % turning the controller about 25
 // degrees moves the pointer across the picture (see platform/gyro_pointer.h).
 inline constexpr int kDefaultGyroSpeed = 100, kMinGyroSpeed = 25, kMaxGyroSpeed = 300;

@@ -256,6 +256,14 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                   T("menus.display.cel_shading_about"));
     SettingSwitch(list, actions, T("menus.display.outlines"), settings.outlines, GameSetting::Outlines,
                   T("menus.display.outlines_about"));
+    if (settings.outlines)
+    {
+        const std::string text = Percent(settings.outline_thickness);
+        if (const auto thickness = list.Bars(T("menus.display.outline_thickness"), settings.outline_thickness,
+                                             kMinOutlineThickness, kMaxOutlineThickness, 25, 11, text.c_str(),
+                                             T("menus.display.outline_thickness_about")))
+            actions.setting = GameSettingChange{GameSetting::OutlineThickness, *thickness};
+    }
     SettingSwitch(list, actions, T("menus.display.simple_textures"), settings.simple_textures,
                   GameSetting::SimpleTextures, T("menus.display.simple_textures_about"));
 #endif

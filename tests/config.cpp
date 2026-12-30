@@ -192,6 +192,16 @@ int main()
             std::ofstream(path) << "[controls]\npointer_speed = " << speed << "\n";
             Reject([&] { LoadConfig(path); });
         }
+#if MSCHARGED_GLES
+        Require(Settings{}.outline_thickness == 100, "Outline thickness default");
+        std::ofstream(path) << "[display]\noutline_thickness = 175\n";
+        Require(LoadConfig(path).settings.outline_thickness == 175, "Outline thickness loads");
+        for (const char* thickness : {"24", "301"})
+        {
+            std::ofstream(path) << "[display]\noutline_thickness = " << thickness << "\n";
+            Reject([&] { LoadConfig(path); });
+        }
+#endif
         Require(Settings{}.mouse_pointer, "Mouse pointer default");
         std::ofstream(path) << "[controls]\nmouse_pointer = false\n";
         Require(!LoadConfig(path).settings.mouse_pointer, "Mouse pointer off loads");

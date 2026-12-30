@@ -24,7 +24,7 @@ for later starts. No game data is included.
 
 | Button | In a match | In menus |
 | --- | --- | --- |
-| D-pad | Move, and aim | Move the pointer |
+| D-pad | Move, and aim | Go to the next button that way |
 | A | Shoot, clear | Confirm |
 | B | Pass, switch player | Back |
 | Y | Tackle (big hit) | |
@@ -38,8 +38,8 @@ for later starts. No game data is included.
 | SELECT + START | Close the game | Close the game |
 
 There is no motion: Y and L2 stand for shaking the Remote and the Nunchuk. The
-stick tilt and the pointer start slowly and reach full speed after a third of a
-second, so a tap makes a small step. ZyperOS keeps the FUNCTION button for
+menus have no pointer: a golden frame shows the button A presses, and the D-pad
+moves it to the nearest one that way (hold it to go on). ZyperOS keeps the FUNCTION button for
 itself. A controller with sticks plays as on PC. All buttons can be changed in
 Recharged's menu.
 
@@ -72,9 +72,10 @@ Recharged's menu (SELECT), page Display, or `recharged.ini`:
 | --- | --- |
 | `cel_shading` | Light falls in four flat steps |
 | `outlines` | A dark line around each character |
+| `outline_thickness` | How wide that line is, 25 to 300 percent (100: two pixels of a 480-line picture); it changes at once |
 | `simple_textures` | World textures at 64 pixels, characters' at 128; menus, text and films stay sharp |
 
-All three are on. If it runs slowly, try `outlines = false` first (every
+The three switches are on. If it runs slowly, try `outlines = false` first (every
 character is drawn twice for it) and `frame_rate = 30`.
 
 The first start prepares the game's shaders, which takes some minutes; they are

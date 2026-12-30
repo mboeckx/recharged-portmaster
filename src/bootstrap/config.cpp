@@ -92,6 +92,7 @@ Values Encode(const Settings& s)
 #if defined(MSCHARGED_GLES)
             {"display.cel_shading", s.cel_shading ? "true" : "false"},
             {"display.outlines", s.outlines ? "true" : "false"},
+            {"display.outline_thickness", std::to_string(s.outline_thickness)},
             {"display.simple_textures", s.simple_textures ? "true" : "false"},
 #endif
             {"display.antialiasing", s.antialiasing}, {"display.resolution", s.resolution},
@@ -271,6 +272,7 @@ Settings Decode(const Values& values, bool builtin = false)
 #if defined(MSCHARGED_GLES)
     boolean("display.cel_shading", s.cel_shading);
     boolean("display.outlines", s.outlines);
+    number("display.outline_thickness", s.outline_thickness, kMinOutlineThickness, kMaxOutlineThickness);
     boolean("display.simple_textures", s.simple_textures);
 #endif
     choice("display.antialiasing", s.antialiasing, {"off", "fxaa", "4x", "4x_fxaa", "4x_ssaa"});
