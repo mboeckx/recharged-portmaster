@@ -1,0 +1,177 @@
+From: mscharged-port
+Subject: Characters are drawn through one function, for handhelds' cel look
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+The skinned materials (characters, their mega and damaged looks) hand their
+display lists to glxDrawCharacterDisplayList. Handheld builds (MSCHARGED_GLES)
+bracket each with AuroraGXSetCel: lit in steps, and an outline around an opaque
+one. A fading character keeps its light but gets no outline. Other builds draw
+as before.
+
+diff --git a/include/NL/glx/glxDisplayList.h b/include/NL/glx/glxDisplayList.h
+index bbbedbe5..e5bf2d73 100644
+--- a/include/NL/glx/glxDisplayList.h
++++ b/include/NL/glx/glxDisplayList.h
+@@ -2,6 +2,11 @@
+ #define NL_GLX_DISPLAY_LIST_H
+ 
+ #include "types.h"
++#if defined(MSCHARGED_NATIVE)
++#include <dolphin/gx.h>
++#else
++#include <revolution/gx.h>
++#endif
+ 
+ struct glModelPacket;
+ 
+@@ -17,4 +22,22 @@ struct DisplayList
+ DisplayList* dlMakeDisplayList(
+     const glModelPacket* packet, void* allocator, bool permanent);
+ 
++#if defined(MSCHARGED_GLES)
++extern "C" void AuroraGXSetCel(u8 mode);
++#endif
++// A character's packet. Handheld builds draw it in the cel look when that is on
++// (aurora_set_cel_look): lit in steps, and with an outline when it is opaque.
++inline void glxDrawCharacterDisplayList(const DisplayList* list, bool outline)
++{
++#if defined(MSCHARGED_GLES)
++    AuroraGXSetCel(1);
++#else
++    (void)outline;
++#endif
++    GXCallDisplayList(list->list, list->size);
++#if defined(MSCHARGED_GLES)
++    AuroraGXSetCel(outline ? 2 : 0);
++#endif
++}
++
+ #endif // NL_GLX_DISPLAY_LIST_H
+diff --git a/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp b/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp
+index da3b1b2c..f0ba65bb 100644
+--- a/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp
++++ b/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp
+@@ -312,13 +312,13 @@ void GXMaterialProgramImpl<GXCharacterDamageMaterialProgram>::Draw(
+         gxSetColourUpdate(colourUpdate);
+         gxSetZMode(true, GX_EQUAL, true);
+         glxConfigureMaterialOpacityColourPass(1);
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, false);
+         gxRestoreBlendMode();
+         gxRestoreZMode();
+     }
+     else
+     {
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, true);
+     }
+     RestoreGameObjectShadowLighting();
+ }
+diff --git a/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp b/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp
+index 8e2b695e..05055592 100644
+--- a/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp
++++ b/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp
+@@ -253,7 +253,7 @@ void GXMaterialProgramImpl<GXCharacterSkinCustomMaterialProgram>::Draw(
+ #if defined(MSCHARGED_NATIVE) && !defined(MSCHARGED_GAME_MODULE)
+         mscharged::DrawNativeSkinPacket(*packet);
+ #else
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, false);
+ #endif
+         gxRestoreBlendMode();
+         gxRestoreZMode();
+@@ -263,7 +263,7 @@ void GXMaterialProgramImpl<GXCharacterSkinCustomMaterialProgram>::Draw(
+ #if defined(MSCHARGED_NATIVE) && !defined(MSCHARGED_GAME_MODULE)
+         mscharged::DrawNativeSkinPacket(*packet);
+ #else
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, true);
+ #endif
+     }
+ 
+diff --git a/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp b/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp
+index 29c90bdb..10fa9353 100644
+--- a/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp
++++ b/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp
+@@ -187,13 +187,13 @@ void GXMaterialProgramImpl<GXMegaDiffuseMaterialProgram>::Draw(
+ 
+         gxSetZMode(true, GX_EQUAL, true);
+         glxConfigureMaterialOpacityColourPass(1);
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, false);
+         gxRestoreBlendMode();
+         gxRestoreZMode();
+     }
+     else
+     {
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, true);
+     }
+ 
+     RestoreGameObjectShadowLighting();
+diff --git a/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp b/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp
+index 35ae0032..0fe1b69c 100644
+--- a/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp
++++ b/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp
+@@ -252,13 +252,13 @@ void GXMaterialProgramImpl<GXMegaSpecularFresnelMaterialProgram>::Draw(
+         gxSetColourUpdate(colourUpdate);
+         gxSetZMode(true, GX_EQUAL, true);
+         glxConfigureMaterialOpacityColourPass(1);
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, false);
+         gxRestoreBlendMode();
+         gxRestoreZMode();
+     }
+     else
+     {
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, true);
+     }
+     RestoreGameObjectShadowLighting();
+ }
+diff --git a/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp b/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp
+index 64e3e939..4565d722 100644
+--- a/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp
++++ b/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp
+@@ -223,13 +223,13 @@ void GXMaterialProgramImpl<GXMegaSpecularMaterialProgram>::Draw(
+         gxSetColourUpdate(colourUpdate);
+         gxSetZMode(true, GX_EQUAL, true);
+         glxConfigureMaterialOpacityColourPass(1);
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, false);
+         gxRestoreBlendMode();
+         gxRestoreZMode();
+     }
+     else
+     {
+-        GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++        glxDrawCharacterDisplayList(packet->displayList, true);
+     }
+ 
+     RestoreGameObjectShadowLighting();
+diff --git a/src/NL/glx/GXSkinnedMultiLightMaterialProgramRender.cpp b/src/NL/glx/GXSkinnedMultiLightMaterialProgramRender.cpp
+index 7d324deb..21fc29ea 100644
+--- a/src/NL/glx/GXSkinnedMultiLightMaterialProgramRender.cpp
++++ b/src/NL/glx/GXSkinnedMultiLightMaterialProgramRender.cpp
+@@ -300,7 +300,7 @@ void GXMaterialProgramImpl<GXSkinnedMultiLightMaterialProgram>::Draw(
+         glx_LoadDefaultSkinMatrices(&modelview);
+     }
+ 
+-    GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++    glxDrawCharacterDisplayList(packet->displayList, true);
+     gxSetCurrentMtx(0, true);
+ }
+ 
+diff --git a/src/NL/glx/GXSkinnedUnlitTextureMaterialProgramRender.cpp b/src/NL/glx/GXSkinnedUnlitTextureMaterialProgramRender.cpp
+index 12245c25..d7f214f7 100644
+--- a/src/NL/glx/GXSkinnedUnlitTextureMaterialProgramRender.cpp
++++ b/src/NL/glx/GXSkinnedUnlitTextureMaterialProgramRender.cpp
+@@ -79,7 +79,7 @@ void GXMaterialProgramImpl<GXSkinnedUnlitTextureMaterialProgram>::Draw(
+         glx_LoadDefaultSkinMatrices(&modelViewMatrix);
+     }
+ 
+-    GXCallDisplayList(packet->displayList->list, packet->displayList->size);
++    glxDrawCharacterDisplayList(packet->displayList, true);
+     gxSetCurrentMtx(GX_PNMTX0, true);
+ }
+ 

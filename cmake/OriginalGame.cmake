@@ -339,7 +339,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/SystemUsage.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Updates.cmake")
 add_library(charged_original_game_host OBJECT
     src/runtime/original_game.cpp src/runtime/frame_timing_log.cpp src/runtime/host_overlay.cpp
-    src/runtime/menu_input.cpp
+    src/runtime/menu_input.cpp src/runtime/handheld_menu.cpp
     src/runtime/game_window.cpp
     src/runtime/texture_pack_loading.cpp src/platform/hd_recolour.cpp
     src/runtime/host_frame_pacing.cpp src/runtime/parallel_jobs.cpp

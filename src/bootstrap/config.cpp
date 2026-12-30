@@ -89,6 +89,12 @@ Values Encode(const Settings& s)
             {"display.wider_view", s.wider_view ? "true" : "false"},
             {"display.remember_window", s.remember_window ? "true" : "false"}, {"display.position", s.position},
             {"display.performance_mode", s.performance_mode ? "true" : "false"},
+#if defined(MSCHARGED_GLES)
+            {"display.cel_shading", s.cel_shading ? "true" : "false"},
+            {"display.outlines", s.outlines ? "true" : "false"},
+            {"display.outline_thickness", std::to_string(s.outline_thickness)},
+            {"display.simple_textures", s.simple_textures ? "true" : "false"},
+#endif
             {"display.antialiasing", s.antialiasing}, {"display.resolution", s.resolution},
             {"audio.master_volume", std::to_string(s.master_volume)},
             {"audio.mute", s.mute ? "true" : "false"},
@@ -263,8 +269,14 @@ Settings Decode(const Values& values, bool builtin = false)
         s.position = it->second;
     }
     boolean("display.performance_mode", s.performance_mode);
+#if defined(MSCHARGED_GLES)
+    boolean("display.cel_shading", s.cel_shading);
+    boolean("display.outlines", s.outlines);
+    number("display.outline_thickness", s.outline_thickness, kMinOutlineThickness, kMaxOutlineThickness);
+    boolean("display.simple_textures", s.simple_textures);
+#endif
     choice("display.antialiasing", s.antialiasing, {"off", "fxaa", "4x", "4x_fxaa", "4x_ssaa"});
-    choice("display.resolution", s.resolution, {"window", "native", "2x", "3x", "4x"});
+    choice("display.resolution", s.resolution, {"window", "0.5x", "0.75x", "native", "2x", "3x", "4x"});
     number("audio.master_volume", s.master_volume, 0, 100);
     for (std::size_t n = 0; n < kSoundGroups.size(); ++n)
         number((std::string("audio.") + kSoundGroups[n].key).c_str(), s.sound_volumes[n], 0, 100);

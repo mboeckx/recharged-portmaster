@@ -1,0 +1,87 @@
+From: mscharged-port
+Subject: Let go of movie frames on handhelds
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+The game makes its movies' three texture objects anew for each frame, and each
+stayed for 600 more: 1 GB of RGBA pictures in ten seconds of a movie. They now
+go after 30 frames, are not kept for their content, and take one byte per texel.
+
+diff --git a/lib/gfx/texture.cpp b/lib/gfx/texture.cpp
+index 029a3d0..4437b50 100644
+--- a/lib/gfx/texture.cpp
++++ b/lib/gfx/texture.cpp
+@@ -8,6 +8,7 @@
+ #include "texture_convert.hpp"
+ #include "../gx/gx_fmt.hpp"
+ 
++#include <cstring>
+ #include <algorithm>
+ #include <cstdint>
+ #include <memory>
+@@ -101,6 +102,29 @@ TextureHandle new_static_texture_2d(uint32_t width, uint32_t height, uint32_t mi
+                                     bool tlut, const char* label) noexcept {
+   ZoneScoped;
+ 
++#if defined(MSCHARGED_GLES)
++  // One byte per texel instead of four, and rows copied instead of decoded:
++  // the planes of the game's movies, new ones for each frame.
++  if (format == GX_TF_I8 && mips == 1 && !tlut && uses_direct_texture_upload(GX_TF_R8_PC)) {
++    const uint32_t tilesWide = (width + 7) / 8, tilesHigh = (height + 3) / 4;
++    CHECK(data.size() >= size_t{tilesWide} * tilesHigh * 32, "new_static_texture_2d[{}]: {} bytes are too few", label,
++          data.size());
++    ByteBuffer rows{size_t{width} * height};
++    for (uint32_t y = 0; y < height; ++y) {
++      const uint8_t* in = data.data() + size_t{y / 4} * tilesWide * 32 + (y % 4) * 8;
++      uint8_t* out = rows.data() + size_t{y} * width;
++      uint32_t x = 0;
++      for (; x + 8 <= width; x += 8, in += 32) {
++        std::memcpy(out + x, in, 8);
++      }
++      if (x < width) {
++        std::memcpy(out + x, in, width - x);
++      }
++    }
++    return new_static_texture_2d(width, height, 1, GX_TF_R8_PC, {rows.data(), rows.size()}, false, label);
++  }
++#endif
++
+   auto handle = new_dynamic_texture_2d(width, height, mips, format, label);
+   auto& ref = *handle;
+ 
+diff --git a/lib/gx/texture.cpp b/lib/gx/texture.cpp
+index c8a4ae8..b47e5d3 100644
+--- a/lib/gx/texture.cpp
++++ b/lib/gx/texture.cpp
+@@ -646,7 +646,12 @@ gfx::TextureHandle resolve_static_texture(const GXTexObj_& obj) {
+           {static_cast<const uint8_t*>(obj.data) + skippedBytes, sourceBytes - skippedBytes}, false, nameStr);
+       ++s_stats.misses;
+       s_stats.uploadBytes += texture_handle_size(handle);
+-      cache_content_texture(std::move(keys->contentKey), handle);
++#if defined(MSCHARGED_GLES)
++      // A large plain intensity picture is a movie's frame: it does not come back.
++      const bool movie = obj.format() == GX_TF_I8 && obj.mip_count() == 1 && sourceBytes >= 32768;
++      if (!movie)
++#endif
++        cache_content_texture(std::move(keys->contentKey), handle);
+     }
+   }
+   if (!obj.no_cache()) {
+diff --git a/lib/gx/texture.hpp b/lib/gx/texture.hpp
+index d1866a9..cc34cfd 100644
+--- a/lib/gx/texture.hpp
++++ b/lib/gx/texture.hpp
+@@ -30,7 +30,13 @@ constexpr uint64_t ContentCacheBudgetBytes = 48ull * 1024ull * 1024ull; // handh
+ #else
+ constexpr uint64_t ContentCacheBudgetBytes = 128ull * 1024ull * 1024ull;
+ #endif
++#if defined(MSCHARGED_GLES)
++// The game makes its movies' texture objects anew for each frame: ten seconds of
++// them would take a handheld's whole memory, outside the budget above.
++constexpr uint64_t ObjectCacheIdleFrames = 30;
++#else
+ constexpr uint64_t ObjectCacheIdleFrames = 600;
++#endif
+ constexpr bool AsyncTextureReplacements = true;
+ constexpr uint32_t ReplacementThumbnailDim = 64;
+ constexpr uint64_t ReplacementPublishBudgetBytes = 12ull * 1024ull * 1024ull;

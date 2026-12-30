@@ -192,6 +192,16 @@ int main()
             std::ofstream(path) << "[controls]\npointer_speed = " << speed << "\n";
             Reject([&] { LoadConfig(path); });
         }
+#if MSCHARGED_GLES
+        Require(Settings{}.outline_thickness == 100, "Outline thickness default");
+        std::ofstream(path) << "[display]\noutline_thickness = 175\n";
+        Require(LoadConfig(path).settings.outline_thickness == 175, "Outline thickness loads");
+        for (const char* thickness : {"24", "301"})
+        {
+            std::ofstream(path) << "[display]\noutline_thickness = " << thickness << "\n";
+            Reject([&] { LoadConfig(path); });
+        }
+#endif
         Require(Settings{}.mouse_pointer, "Mouse pointer default");
         std::ofstream(path) << "[controls]\nmouse_pointer = false\n";
         Require(!LoadConfig(path).settings.mouse_pointer, "Mouse pointer off loads");
@@ -845,13 +855,19 @@ int main()
         // [gameplay] tweaks: only the recommended ones on by default and
         // without the section, and those turn off; each round trips on its
         // own and invalid values are rejected.
-        const unsigned recommended = GameTweakBit(GameTweak::MatchPoint) | GameTweakBit(GameTweak::OverrideRetailMenus);
+#if defined(MSCHARGED_GLES)
+        const unsigned handheld = GameTweakBit(GameTweak::SuperStrikes); // on by default there
+#else
+        const unsigned handheld = 0;
+#endif
+        const unsigned recommended = GameTweakBit(GameTweak::MatchPoint) | GameTweakBit(GameTweak::OverrideRetailMenus)
+            | handheld;
         Require(defaults.GameTweakMask() == recommended, "Only recommended tweaks are on by default");
         std::ofstream(path) << "[game]\ndisc = game.rvz\n";
         Require(LoadConfig(path).settings.GameTweakMask() == recommended,
             "No [gameplay] section means the recommended tweaks");
         std::ofstream(path) << "[game]\ndisc = game.rvz\n[gameplay]\nmatch_point = false\n"
-                                "override_retail_menus = false\n";
+                                "override_retail_menus = false\nsuper_strikes = false\n";
         Require(LoadConfig(path).settings.GameTweakMask() == 0, "A recommended tweak turns off");
         // Defence priority, which no match has any more (issue #256): an old
         // INI's key does nothing and goes with the next save.

@@ -19,6 +19,10 @@
       "name": "No Mega Strikes",
       "about": "Mega Strikes are off for both teams."
     },
+    "super_strikes": {
+      "name": "Super Strikes",
+      "about": "Captains shoot the Super Strike of Super Mario Strikers instead of the Mega Strike."
+    },
     "unlock_all": {
       "name": "Unlock everything",
       "about": "Unlocks all characters, stadiums and cheats without changing your save."

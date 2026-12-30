@@ -48,6 +48,10 @@
     "options": "OPTIONEN",
     "quit": "RECHARGED BEENDEN"
   },
+  "handheld": {
+    "back": "Zurück zum Spiel",
+    "keys": "Steuerkreuz: wählen und ändern   A: weiter   B: zurück"
+  },
   "quit": {
     "title": "BEENDEN",
     "note": "Recharged beenden? Das Spiel wird geschlossen.",
@@ -101,6 +105,7 @@
     "rendering": "RENDERING",
     "resolution": "3D-Auflösung",
     "resolution_about": "Voll zeichnet das 3D in {{full}}, Nativ in der Wii-Auflösung {{native}}.",
+    "resolution_match": "Auflösung im Spiel",
     "resolution_full": "Voll",
     "resolution_native": "Nativ",
     "performance_numbers": "Leistungswerte",
@@ -117,6 +122,14 @@
     "sharp": "SCHARF",
     "performance_mode": "Leistungsmodus",
     "performance_mode_about": "Kein Publikum, keine Umgebungseffekte und kein Bloom, ab dem nächsten Spiel. Das Gameplay bleibt gleich.",
+    "cel_shading": "Cel-Shading",
+    "cel_shading_about": "Figuren werden in Stufen beleuchtet, wie im Zeichentrick.",
+    "outlines": "Umrisse",
+    "outlines_about": "Ein dunkler Umriss um die Figuren.",
+    "outline_thickness": "Umrissstärke",
+    "outline_thickness_about": "Wie breit der Umriss der Figuren ist.",
+    "simple_textures": "Einfache Texturen",
+    "simple_textures_about": "Kleine Texturen in 3D-Szenen für eine höhere Bildrate. Menüs bleiben scharf. Ab dem nächsten Spiel.",
     "motion": "BEWEGUNG",
     "vsync": "VSync",
     "vsync_about": "Zeigt jedes Bild im Takt des Bildschirms, ohne Tearing.",

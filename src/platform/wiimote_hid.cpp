@@ -1,5 +1,5 @@
 #include "platform/wiimote_hid.h"
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
 #include "platform/controller_updates.h"
 #endif
 #include "platform/desktop_dpd.h"
@@ -26,7 +26,7 @@
 #include <string>
 #include <thread>
 #include <vector>
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
 #include <utility>
 #endif
 
@@ -35,7 +35,7 @@
 // whenever a remote connected or dropped out, so a thread of the driver does
 // them (Search). Not on macOS, whose HID API belongs to one thread, and not on
 // the Nintendo Switch, which has no Wii Remotes: both keep the plain scan.
-#if !defined(__SWITCH__) && !defined(__APPLE__)
+#if !defined(MSCHARGED_SDL3ON2) && !defined(__APPLE__)
 #define MSCHARGED_WIIMOTE_SEARCH_THREAD 1
 #include <functional>
 #include <optional>
@@ -190,7 +190,7 @@ struct Remote {
     bool waiting_player = false;
     Clock::time_point next_mode_restore{}, last_data{}, next_data_restore{};
     bool sensors = false;
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     unsigned buttons = 0; // last published, bit n the n-th in WPAD order
     bool change_waits = false;
 #endif
@@ -707,7 +707,7 @@ void AttachVirtual(Remote& remote) {
         remote.virtual_id = 0;
         return;
     }
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
     remote.buttons = 0;
 #endif
     if (channel >= 0) mscharged::platform::SetNativeWpadFixedChannel(remote.virtual_id, channel);
@@ -871,7 +871,7 @@ void Publish(Remote& remote, const std::uint8_t* report) {
         nunchuk.c = (ext[5] & 0x02) == 0;
         mscharged::platform::SubmitNativeWpadNunchukObservation(remote.nunchuk_source, nunchuk);
     }
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
     for (int n = 0; n < 11; ++n)
         SDL_SetJoystickVirtualButton(remote.joystick, int(SDL_GAMEPAD_BUTTON_MISC1) + n, buttons[n]);
     SDL_UpdateJoysticks();
@@ -1073,7 +1073,7 @@ void ReadAll(Remote& remote, Clock::time_point now) {
                     size, size > 1 ? buffer[1] : 0, size > 2 ? buffer[2] : 0, size > 3 ? buffer[3] : 0,
                     size > 4 ? buffer[4] : 0, size > 5 ? buffer[5] : 0);
         HandleReport(remote, buffer, size, now);
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
         // A button changed and waits for the next controller update: so does
         // the next report, which could change it back.
         if (std::exchange(remote.change_waits, false)) return;

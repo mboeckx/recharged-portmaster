@@ -212,6 +212,10 @@ public:
     // Those cursors as the game drew them, last in the host overlay's ImGui
     // frame: over everything of the host's.
     void DrawGameCursors(float width, float height);
+    // Whether a player without a pointer has the focus on one of the game's
+    // buttons, and the frame around it.
+    bool FocusToDraw() const;
+    void DrawFocus(float width, float height);
     // The main menu's player as the game's main menu takes them (its buttons'
     // way), for the host's own things on it (its side buttons), in the
     // overlay's surface pixels (`width` x `height`): where they point (their

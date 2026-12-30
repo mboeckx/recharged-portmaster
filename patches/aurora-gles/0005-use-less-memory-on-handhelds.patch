@@ -1,0 +1,55 @@
+From: mscharged-port
+Subject: Use less memory on handhelds
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+Half the uniform buffer (a frame uses a few MiB) and 48 MiB of kept textures
+instead of 128: a handheld has 1 GB for the system and the game together. No
+depth readback either: the game never asks for one, and it needs compute work.
+
+diff --git a/lib/gfx/depth_peek.cpp b/lib/gfx/depth_peek.cpp
+index 149a225..5cc0476 100644
+--- a/lib/gfx/depth_peek.cpp
++++ b/lib/gfx/depth_peek.cpp
+@@ -327,6 +327,9 @@ void request_snapshot() noexcept {
+   if (!g_enabled) {
+     return;
+   }
++  #if defined(MSCHARGED_GLES)
++  return; // needs compute work, which the handhelds' backend leaves out: the game never reads depth back
++#endif
+   std::lock_guard lock{g_mutex};
+   g_snapshotRequested = true;
+ }
+diff --git a/lib/gfx/resources.hpp b/lib/gfx/resources.hpp
+index 3fdc0ee..a0f997d 100644
+--- a/lib/gfx/resources.hpp
++++ b/lib/gfx/resources.hpp
+@@ -4,7 +4,11 @@
+ 
+ namespace aurora::gfx {
+ inline constexpr bool UseTextureBuffer = true;
++#if defined(MSCHARGED_GLES)
++inline constexpr uint64_t UniformBufferSize = 12582912; // 12 MiB: handhelds have 1 GB for everything
++#else
+ inline constexpr uint64_t UniformBufferSize = 25165824; // 24 MiB
++#endif
+ inline constexpr uint64_t VertexBufferSize = 5242880;   // 5 MiB
+ inline constexpr uint64_t IndexBufferSize = 2097152;    // 2 MiB
+ inline constexpr uint64_t StorageBufferSize = 8388608;  // 8 MiB
+diff --git a/lib/gx/texture.hpp b/lib/gx/texture.hpp
+index fc77e0a..d1866a9 100644
+--- a/lib/gx/texture.hpp
++++ b/lib/gx/texture.hpp
+@@ -25,7 +25,11 @@ struct TextureStats {
+ const TextureStats& texture_stats() noexcept;
+ 
+ namespace texture {
++#if defined(MSCHARGED_GLES)
++constexpr uint64_t ContentCacheBudgetBytes = 48ull * 1024ull * 1024ull; // handhelds have 1 GB for everything
++#else
+ constexpr uint64_t ContentCacheBudgetBytes = 128ull * 1024ull * 1024ull;
++#endif
+ constexpr uint64_t ObjectCacheIdleFrames = 600;
+ constexpr bool AsyncTextureReplacements = true;
+ constexpr uint32_t ReplacementThumbnailDim = 64;

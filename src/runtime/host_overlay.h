@@ -10,11 +10,13 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
 struct ImFont;
+struct ImDrawList;
 
 namespace mscharged::runtime {
 
@@ -206,6 +208,9 @@ public:
     // Recharged's menus, drawn while shown under the performance numbers and
     // messages; null for none.
     void SetMenus(HostMenus* menus);
+    // What the host draws itself this frame, over everything (null: nothing):
+    // on ImGui's list, with the messages' font.
+    void SetLayer(std::function<void(ImDrawList*, ImFont*)> layer) { layer_ = std::move(layer); }
     // Rebuild only when a displayed value, the message's fade or the window's
     // pixel size changes, and every call while the menus show. Unknown
     // measurements show N/A, including during the first sample window.
@@ -244,6 +249,7 @@ private:
     std::vector<std::array<float, 4>> resultsActions_;
     void* flagAtlas_ = nullptr, *shownFlagAtlas_ = nullptr;
     HostMenus* menus_ = nullptr;
+    std::function<void(ImDrawList*, ImFont*)> layer_;
     bool shownMenus_ = false;
     bool shownCursors_ = false;
     Clock::time_point messageShown_{};

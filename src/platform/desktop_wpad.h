@@ -114,6 +114,17 @@ struct DesktopWpadSettings {
 void InitializeDesktopWpad(SDL_Window* window, DesktopWpadSettings settings);
 void ServiceDesktopWpad();
 void ShutdownDesktopWpad();
+// The D-pad of the pad without sticks that plays on `channel`, for the game's
+// own menus (menu_focus.h), in FocusDirection bits: held now, and what went
+// down since the last call. `focus` false: no such pad; nothing is held while
+// Recharged's pages take it.
+struct DesktopDpad { bool focus{}; unsigned held{}, pressed{}; };
+DesktopDpad TakeDesktopDpad(int channel);
+// What the game told of a pad without sticks' buttons (ChargedMenuDpad): in a
+// match they are the match's, and off the ball the shoot button switches
+// players as the pass button does. Until it is told, the game's pointer camera
+// says whether a match is played.
+void SetDesktopMatch(bool match, const std::array<bool, 4>& off_ball);
 // The WPAD channel (player - 1) the keyboard & mouse remote plays on, or -1.
 int DesktopKeyboardWpadChannel();
 // Whether the mouse points in the game: for the keyboard & mouse player, or

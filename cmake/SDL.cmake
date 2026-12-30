@@ -18,6 +18,23 @@ if(NINTENDO_SWITCH)
     return()
 endif()
 
+if(MSCHARGED_GLES)
+    # The system's own SDL2 at run time, never one of ours: ZyperOS's turns the
+    # picture for the GKD Pixel 2's portrait panel and sees its stickless pad.
+    mscharged_prepare_dependency(sdl3on2 MSCHARGED_SDL3ON2_PREPARED)
+    find_path(MSCHARGED_SDL2_INCLUDE_DIR SDL2/SDL.h REQUIRED)
+    find_library(MSCHARGED_SDL2_LIBRARY NAMES SDL2-2.0 SDL2 REQUIRED)
+    add_library(SDL2::SDL2 SHARED IMPORTED GLOBAL)
+    set_target_properties(SDL2::SDL2 PROPERTIES IMPORTED_LOCATION "${MSCHARGED_SDL2_LIBRARY}"
+        IMPORTED_SONAME libSDL2-2.0.so.0
+        INTERFACE_INCLUDE_DIRECTORIES "${MSCHARGED_SDL2_INCLUDE_DIR};${MSCHARGED_SDL2_INCLUDE_DIR}/SDL2")
+    add_subdirectory("${MSCHARGED_SDL3ON2_PREPARED}" "${CMAKE_CURRENT_BINARY_DIR}/extern/sdl3on2" EXCLUDE_FROM_ALL)
+    add_dependencies(sdl3on2 verify_prepared)
+    add_library(SDL3::SDL3-static ALIAS sdl3on2)
+    add_library(SDL3::SDL3 ALIAS sdl3on2)
+    return()
+endif()
+
 mscharged_prepare_dependency(sdl MSCHARGED_SDL_PREPARED)
 # libusb for GameCube adapters in Wii U mode: MSCHARGED_SDL_LIBUSB.
 include(cmake/LibUSB.cmake)

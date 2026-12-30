@@ -44,7 +44,7 @@ struct Settings
     std::string language = "auto";
     int width = 1280;
     int height = 720;
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
     bool fullscreen = true; // the console's screen
 #else
     bool fullscreen = false;
@@ -54,7 +54,7 @@ struct Settings
     // the display keeps its own resolution.
     std::string fullscreen_resolution = "desktop";
     bool vsync = true;
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
     std::string frame_rate = "60";
 #else
     // display.frame_rate: original, display, unlimited or 30-1000 frames per
@@ -95,21 +95,33 @@ struct Settings
     // the game module skips purely decorative work (crowd, world NPCs, ambient
     // effects, bloom, heat distortion, depth of field, stadium shadow volumes);
     // the 3D render size stays as chosen.
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
     bool performance_mode = true;
 #else
     bool performance_mode = false;
 #endif
+#if defined(MSCHARGED_GLES)
+    // Handhelds: display.cel_shading lights characters in steps,
+    // display.outlines draws a dark rim around them, and
+    // display.outline_thickness says how wide (percent; 100: two pixels of a
+    // 480-line picture), and
+    // display.simple_textures draws the 3D scene with small textures (menus,
+    // fonts and movies stay sharp), which a small GPU draws much faster.
+    bool cel_shading = true;
+    bool outlines = true;
+    int outline_thickness = 100;
+    bool simple_textures = true;
+#endif
     // display.antialiasing: off, fxaa, 4x (multisampling of the game's frame),
     // 4x_fxaa or 4x_ssaa (supersampling); see kAntialiasingChoices.
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
     std::string antialiasing = "off"; // multisampling costs the console's GPU too much
 #else
     std::string antialiasing = "4x";
 #endif
     // display.resolution: the game's 3D render size. window renders one pixel
     // per window pixel of the picture; native the Wii's 640x448; 2x-4x fixed
-    // multiples of it. Viewport and projection stay the game's own.
+    // multiples of it; 0.75x and 0.5x draw matches alone smaller. Viewport and projection stay the game's own.
     std::string resolution = "window";
     int master_volume = 100;
     // [audio] <group>_volume: each group of the game's sounds (kSoundGroups
@@ -122,7 +134,7 @@ struct Settings
     // gamecube4 (the controller in that port of a GameCube adapter in Wii U
     // mode, gamepad_slots.h) or off. Players fill in order; each device plays
     // once.
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
     // The Switch has no keyboard: its controllers play, in the console's player order.
     std::array<std::string, 4> players{"gamepad1", "gamepad2", "gamepad3", "gamepad4"};
 #else

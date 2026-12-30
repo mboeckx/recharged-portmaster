@@ -92,7 +92,7 @@ constexpr unsigned kViewerTweaks = (1u << MSCHARGED_TWEAK_SKIP_INTRO) | (1u << M
 constexpr unsigned kOffOnline = (1u << MSCHARGED_TWEAK_NO_MEGA_STRIKES) | (1u << MSCHARGED_TWEAK_UNLOCK_ALL)
     | (1u << MSCHARGED_TWEAK_CPU_VS_CPU) | (1u << MSCHARGED_TWEAK_FAST_TERRAIN) | (1u << MSCHARGED_TWEAK_MIRROR_MATCH)
     | (1u << MSCHARGED_TWEAK_THUNDER_ISLAND_WALLS) | (1u << MSCHARGED_TWEAK_SUPER_TEAM)
-    | (1u << MSCHARGED_TWEAK_SECURE_STADIUMS);
+    | (1u << MSCHARGED_TWEAK_SECURE_STADIUMS) | (1u << MSCHARGED_TWEAK_SUPER_STRIKES);
 // Defence priority ("Feder's fair ball contests"), in recordings until 1.2.8:
 // offline a tweak on by default, and in every online match but a set's or
 // official RANKED by rules without it. No match plays with it any more (issue

@@ -1,0 +1,294 @@
+From: mscharged-port
+Subject: Vertex shaders that read less and never branch for it
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+Every attribute was read by its own calls of a general function: a texture
+fetch or two each, with branches on its alignment. On a Mali-G31 that was
+most of a vertex shader. The words an attribute touches are now fetched once
+and what the configuration says of their place is worked out when the shader
+is written. Lights: the loop ends at the last one that is on, so the compiler
+does not write it out eight times.
+
+diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
+index d14aeb3..9fc6ed6 100644
+--- a/lib/gx/shader.cpp
++++ b/lib/gx/shader.cpp
+@@ -10,6 +10,8 @@
+ #include <dolphin/gx/GXEnum.h>
+ 
+ #include <absl/container/flat_hash_set.h>
++#include <bitset>
++#include <map>
+ #include <mutex>
+ #include <string_view>
+ #include <utility>
+@@ -777,6 +779,167 @@ auto attr_load_nbt_slice(const ShaderConfig& config, NbtSlice slice, std::string
+   return fetch_attr(sliceMapping, buf, offs, le);
+ }
+ 
++// Vertex data as the GLES backend's shaders read it. A texture fetch and a
++// branch are dear on a Mali-G31, so each word an attribute touches is fetched
++// once, and all that the configuration says of its place is worked out here. A
++// draw's vertices and the arrays start on a word boundary (gfx::push_verts,
++// push_storage): with a stride of whole words every offset in a word is known.
++class WordSource {
++public:
++  WordSource(std::string prefix, std::string_view buf, std::string base, u32 stride)
++  : m_prefix(std::move(prefix)), m_buf(buf), m_base(std::move(base)), m_aligned(stride % 4 == 0) {}
++
++  // `bytes` (1 to 4) bytes from byte `offset` on, the first one lowest; what is above them is undefined.
++  std::string get(u32 offset, u32 bytes) {
++    const u32 word = offset / 4, shift = offset % 4 * 8;
++    const auto low = use(word);
++    if (shift == 0) {
++      return low;
++    }
++    if (shift + bytes * 8 <= 32) {
++      return fmt::format("({} >> {}u)", low, shift);
++    }
++    return fmt::format("(({} >> {}u) | ({} << {}u))", low, shift, use(word + 1), 32 - shift);
++  }
++
++  // The words used, to go before what uses them.
++  std::string declare() const {
++    std::string out = fmt::format("\n    let {}_at = {};", m_prefix, m_base);
++    if (m_aligned) {
++      for (u32 i = 0; i < m_used.size(); ++i) {
++        if (m_used.test(i)) {
++          out += fmt::format("\n    let {0}_{1} = load_word({2}, ({0}_at >> 2u) + {1}u);", m_prefix, i, m_buf);
++        }
++      }
++      return out;
++    }
++    out += fmt::format("\n    let {0}_shift = ({0}_at & 3u) * 8u;", m_prefix);
++    for (u32 i = 0; i < m_used.size(); ++i) {
++      if (m_used.test(i) || (i > 0 && m_used.test(i - 1))) {
++        out += fmt::format("\n    let {0}_raw{1} = load_word({2}, ({0}_at >> 2u) + {1}u);", m_prefix, i, m_buf);
++      }
++    }
++    for (u32 i = 0; i < m_used.size(); ++i) {
++      if (m_used.test(i)) {
++        // In two steps: a shift by 32 would be one by 0.
++        out += fmt::format("\n    let {0}_{1} = ({0}_raw{1} >> {0}_shift) | (({0}_raw{2} << 1u) << (31u - {0}_shift));",
++                           m_prefix, i, i + 1);
++      }
++    }
++    return out;
++  }
++
++private:
++  std::string use(u32 word) {
++    AURORA_ASSERT(word + 1 < m_used.size(), "vertex attribute at word {}", word);
++    m_used.set(word);
++    return fmt::format("{}_{}", m_prefix, word);
++  }
++
++  std::string m_prefix;
++  std::string_view m_buf;
++  std::string m_base;
++  bool m_aligned;
++  std::bitset<80> m_used;
++};
++
++// Component `i` of an attribute at byte `offset` of `source`.
++auto fetch_component(const AttrConfig& mapping, WordSource& source, u32 offset, u32 i, std::string_view le)
++    -> std::string {
++  const auto scaled = [&](std::string value) {
++    return mapping.frac == 0 ? value : fmt::format("({} / {}.0)", value, u64{1} << (mapping.frac & 31u));
++  };
++  switch (mapping.compType) {
++  case GX_U8:
++    return scaled(fmt::format("f32({} & 0xFFu)", source.get(offset + i, 1)));
++  case GX_S8:
++    return scaled(fmt::format("f32(bitcast<i32>({} << 24u) >> 24u)", source.get(offset + i, 1)));
++  case GX_U16:
++    return scaled(fmt::format("f32(half_word({}, {}))", source.get(offset + i * 2, 2), le));
++  case GX_S16:
++    return scaled(fmt::format("f32(bitcast<i32>(half_word({}, {}) << 16u) >> 16u)", source.get(offset + i * 2, 2), le));
++  case GX_F32:
++    return fmt::format("bitcast<f32>(whole_word({}, {}))", source.get(offset + i * 4, 4), le);
++  default:
++    Log.fatal("fetch_component: Unimplemented {}", static_cast<GXCompType>(mapping.compType));
++  }
++}
++
++// attr_load's value of an attribute (`slice`: of an NBT normal's three
++// vectors). The words of `vertex` and of each array go before it.
++auto attr_load_words(const ShaderConfig& config, GXAttr attr, u32 slice, WordSource& vertex,
++                     std::map<u32, WordSource>& arrays) -> std::string {
++  const auto& mapping = config.attrs[attr];
++  WordSource* source = &vertex;
++  u32 offset = mapping.offset;
++  std::string le = "false";
++  if (mapping.attrType == GX_INDEX8 || mapping.attrType == GX_INDEX16) {
++    const u32 index = mapping.nbt3 ? slice : 0;
++    const bool wide = mapping.attrType == GX_INDEX16;
++    const auto [it, made] = arrays.try_emplace(attr * 4 + index, "", ""sv, "", 0);
++    if (made) {
++      const auto value = vertex.get(mapping.offset + index * (wide ? 2 : 1), wide ? 2 : 1);
++      it->second = WordSource(fmt::format("arr{}_{}", underlying(attr), index), "abuf"sv,
++                              fmt::format("{} + {} * {}u", imm_array_start(attr),
++                                          wide ? fmt::format("half_word({}, false)", value)
++                                               : fmt::format("({} & 0xFFu)", value),
++                                          mapping.stride),
++                              mapping.stride);
++    }
++    source = &it->second;
++    offset = 0;
++    le = array_little_endian(attr);
++  }
++  const auto vector = [&](u32 count, u32 at) {
++    std::string value = count == 1 ? "" : fmt::format("vec{}f(", count);
++    for (u32 i = 0; i < count; ++i) {
++      value += (i ? ", " : "") + fetch_component(mapping, *source, at, i, le);
++    }
++    return count == 1 ? value : value + ")";
++  };
++  if (attr == GX_VA_PNMTXIDX) {
++    return fmt::format("((({} & 0xFFu) * 171u) >> 9u)", source->get(offset, 1)); // a byte / 3
++  }
++  if (attr >= GX_VA_TEX0MTXIDX && attr <= GX_VA_TEX7MTXIDX) {
++    return fmt::format("({} & 0xFFu)", source->get(offset, 1));
++  }
++  if (attr == GX_VA_CLR0 || attr == GX_VA_CLR1) {
++    switch (mapping.compType) {
++    case GX_RGB565:
++      return fmt::format("color_rgb565(half_word({}, {}))", source->get(offset, 2), le);
++    case GX_RGB8:
++      return fmt::format("vec4f(unpack4x8unorm({}).rgb, 1.0)", source->get(offset, 3));
++    case GX_RGBX8:
++      return fmt::format("vec4f(unpack4x8unorm({}).rgb, 1.0)", source->get(offset, 4));
++    case GX_RGBA4:
++      return fmt::format("color_rgba4(half_word({}, {}))", source->get(offset, 2), le);
++    case GX_RGBA6: {
++      const auto raw = source->get(offset, 3);
++      return fmt::format("color_rgba6(select(whole_word({0}, false) >> 8u, {0} & 0xFFFFFFu, {1}))", raw, le);
++    }
++    case GX_RGBA8:
++      return fmt::format("unpack4x8unorm({})", source->get(offset, 4));
++    default:
++      Log.fatal("attr_load_words: Unimplemented color {}", static_cast<GXCompType>(mapping.compType));
++    }
++  }
++  if (mapping.compType == GX_RGBA8) {
++    return fmt::format("unpack4x8unorm({})", source->get(offset, 4));
++  }
++  if (attr == GX_VA_NRM) {
++    const u32 within = slice * 3 * comp_type_size(GX_VA_NRM, static_cast<GXCompType>(mapping.compType));
++    return vector(mapping.cnt > 3 ? 3 : mapping.cnt, offset + within);
++  }
++  const auto value = vector(mapping.cnt, offset);
++  if (attr == GX_VA_POS && mapping.cnt == 2) {
++    return fmt::format("vec3f({}, 0.0)", value);
++  }
++  if (attr >= GX_VA_TEX0 && mapping.cnt == 1) {
++    return fmt::format("vec2f({}, 0.0)", value);
++  }
++  return value;
++}
++
+ constexpr std::string_view nbt_slice_local(NbtSlice slice) noexcept {
+   return slice == NbtSlice::B ? "in_binrm" : "in_tangent";
+ }
+@@ -862,8 +1025,10 @@ auto lighting_func(const ShaderConfig& config, const ColorChannelConfig& cc, u8
+   return fmt::format(R"""(
+     {{
+       var lighting = {5};
+-      for (var i = 0u; i < {1}u; i++) {{
+-          if ((ubuf.lightState{0}{9} & (1u << i)) == 0u) {{ continue; }}
++      // Up to the last light that is on; it is often the first.
++      let on = ubuf.lightState{0}{9} & {1}u;
++      for (var i = 0u; (on >> i) != 0u; i++) {{
++          if (((on >> i) & 1u) == 0u) {{ continue; }}
+           var light = ubuf.lights[i];
+           var ldir = light.pos - {6};
+           var dist2 = dot(ldir, ldir);
+@@ -875,7 +1040,7 @@ auto lighting_func(const ShaderConfig& config, const ColorChannelConfig& cc, u8
+       }}
+       {7}{8} = ({4} * clamp(lighting, vec4f(0.0), vec4f(1.0))){8};
+     }})""",
+-                     i, GX::MaxLights, lightAttnFn, lightDiffFn, matSrc, ambSrc, posVar, outVar, swizzle,
++                     i, (1u << GX::MaxLights) - 1u, lightAttnFn, lightDiffFn, matSrc, ambSrc, posVar, outVar, swizzle,
+                      alpha ? "a"sv : ""sv);
+ }
+ 
+@@ -1005,6 +1170,15 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+   }
+ 
+   // Load vertex attributes
++  WordSource vertexWords("vtx", "vbuf"sv, fmt::format("imm.vtx_start + vidx * {}u", config.vtxStride),
++                         config.vtxStride);
++  std::map<u32, WordSource> arrayWords;
++  std::string loads;
++  const auto load_slice = [&](NbtSlice slice) {
++    return config.lineMode == 0
++               ? attr_load_words(config, GX_VA_NRM, static_cast<u32>(slice), vertexWords, arrayWords)
++               : attr_load_nbt_slice(config, slice, vidxAttr);
++  };
+   for (GXAttr attr = GX_VA_PNMTXIDX; attr <= GX_VA_TEX7; attr = static_cast<GXAttr>(attr + 1)) {
+     const auto attrType = config.attrs[attr].attrType;
+     if (attrType == GX_NONE) {
+@@ -1012,7 +1186,9 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+     }
+     // in_pnmtxidx and in_pos written above for line mode
+     if ((attr != GX_VA_PNMTXIDX && attr != GX_VA_POS) || config.lineMode == 0) {
+-      vtxXfrAttrsPre += fmt::format("\n    let {} = {};", vtx_attr(config, attr), attr_load(config, attr, vidxAttr));
++      loads += fmt::format("\n    let {} = {};", vtx_attr(config, attr),
++                           config.lineMode == 0 ? attr_load_words(config, attr, 0, vertexWords, arrayWords)
++                                                : attr_load(config, attr, vidxAttr));
+     }
+   }
+   bool needsBinrm = false;
+@@ -1026,13 +1202,18 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+     needsTangent = needsTangent || config.tcgs[i].src == GX_TG_TANGENT || emboss;
+   }
+   if (needsBinrm) {
+-    vtxXfrAttrsPre += fmt::format("\n    let {} = {};", nbt_slice_local(NbtSlice::B),
+-                                  attr_load_nbt_slice(config, NbtSlice::B, vidxAttr));
++    loads += fmt::format("\n    let {} = {};", nbt_slice_local(NbtSlice::B), load_slice(NbtSlice::B));
+   }
+   if (needsTangent) {
+-    vtxXfrAttrsPre += fmt::format("\n    let {} = {};", nbt_slice_local(NbtSlice::T),
+-                                  attr_load_nbt_slice(config, NbtSlice::T, vidxAttr));
++    loads += fmt::format("\n    let {} = {};", nbt_slice_local(NbtSlice::T), load_slice(NbtSlice::T));
++  }
++  if (config.lineMode == 0) {
++    vtxXfrAttrsPre += vertexWords.declare();
++    for (const auto& [key, words] : arrayWords) {
++      vtxXfrAttrsPre += words.declare();
++    }
+   }
++  vtxXfrAttrsPre += loads;
+ 
+   if (config.lineMode == 0) {
+     vtxXfrAttrsPre += fmt::format(
+@@ -1744,6 +1925,28 @@ fn bswap16(v: u32, le: bool) -> u32 {{
+   return select(((v & 0xFFu) << 8u) | (v >> 8u), v, le);
+ }}
+ 
++// The bytes of `raw` in the order the value has them, without a branch.
++fn whole_word(raw: u32, le: bool) -> u32 {{
++  let halves = ((raw & 0x00FF00FFu) << 8u) | ((raw >> 8u) & 0x00FF00FFu);
++  return select((halves << 16u) | (halves >> 16u), raw, le);
++}}
++
++fn half_word(raw: u32, le: bool) -> u32 {{
++  return select(((raw & 0xFFu) << 8u) | ((raw >> 8u) & 0xFFu), raw & 0xFFFFu, le);
++}}
++
++fn color_rgb565(v: u32) -> vec4f {{
++  return vec4f(vec3f(vec3u(v >> 11u, v >> 5u, v) & vec3u(0x1Fu, 0x3Fu, 0x1Fu)) / vec3f(31.0, 63.0, 31.0), 1.0);
++}}
++
++fn color_rgba4(v: u32) -> vec4f {{
++  return vec4f(vec4u(v >> 12u, v >> 8u, v >> 4u, v) & vec4u(0x0Fu)) / 15.0;
++}}
++
++fn color_rgba6(v: u32) -> vec4f {{
++  return vec4f(vec4u(v >> 18u, v >> 12u, v >> 6u, v) & vec4u(0x3Fu)) / 63.0;
++}}
++
+ fn load_word(p: texture_2d<u32>, word_idx: u32) -> u32 {{
+   // The GLES backend's storage buffers: textures 2048 words wide.
+   return textureLoad(p, vec2u(word_idx & 2047u, word_idx >> 11u), 0u).r;

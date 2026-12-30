@@ -11,6 +11,7 @@
 #endif
 #include "platform/menu_snapshot.h"
 #include "platform/draft_rows.h"
+#include "platform/menu_focus.h"
 #include "platform/online_match_snapshot.h"
 #include "platform/trophy_room.h"
 
@@ -19,7 +20,14 @@
 #include "Game/DB/UserOptions.h"
 #include "Game/FE/FEAudio.h"
 #include "Game/FE/feCupFlow.h"
+#include "Game/Ball.h"
+#include "Game/DetInput.h"
+#include "Game/Game.h"
+#include "Game/Player.h"
+#include "Game/Task/GameTaskState.h"
+#include "NL/nlTask.h"
 #include "Game/FE/feDPD.h"
+#include "Game/FE/feManager.h"
 #include "Game/FE/feRender.h"
 #include "Game/FE/feFinder.h"
 #include "Game/FE/feFinder_impl.h"
@@ -57,6 +65,7 @@
 #include "mscharged_tweaks.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <iterator>
 #include <cstddef>
@@ -68,6 +77,9 @@
 
 class cGame;
 extern cGame* g_pGame;
+
+// SHNavigation.cpp: the game has its pointer on (a menu).
+extern bool sPointerInputEnabled;
 
 namespace {
 // The game's text code at `text` (a '{', nlEscapeSequence): its length up to
@@ -306,6 +318,22 @@ bool sQuadsHidden = false;
 constexpr unsigned long kHeaderPicture = 0xC1847BD5ul;
 // The game's own menu sounds (FEAudio anim audio events), by ChargedMenuSound.
 constexpr unsigned long kMenuSounds[] = {0xF6EB899Eul, 0xF0AFD586ul, 0x304FDD1Eul, 0x3021A1EEul, 0x362F2841ul};
+
+// The menus' focus of each player without a pointer (tweak patch 0146), and
+// what their D-pad did since the game's last frame.
+mscharged::platform::MenuFocus sFocus[4];
+ChargedMenuDpad sDpad{};
+int sTargetKind = MSCHARGED_MENU_TARGET_NORMAL;
+
+// Whether a shot by this player makes no sense now: the other team has the
+// ball, or it lies loose out of reach and is no pass of their own.
+bool OffBall(cPlayer* player)
+{
+    if (const cPlayer* owner = g_pBall->GetOwner()) return owner->m_pTeam != player->m_pTeam;
+    if (g_pBall->HasPassTarget() && g_pBall->GetPassTarget()->m_pTeam == player->m_pTeam) return false;
+    const nlVector3 ball = g_pBall->GetPosition(), at = player->m_DetChar.m_v3Position;
+    return std::hypot(ball.x - at.x, ball.y - at.y) > 3.0f;
+}
 
 // The game's buttons Recharged's pages took.
 unsigned sTaken = 0;
@@ -896,6 +924,44 @@ void mscharged_tweak_main_menu_pointer(int pad, float x, float y, bool valid, bo
     sMainPressY = y;
 }
 
+int mscharged_tweak_menu_target(int pad, const void* target, float x, float y, float half_x, float half_y, float lean)
+{
+    if (pad < 0 || pad > 3 || !sDpad.focus[pad]) return -1;
+    mscharged::platform::FocusTarget entry;
+    entry.id = target;
+    entry.x = x;
+    entry.y = y;
+    entry.kind = mscharged::platform::FocusKind(sTargetKind);
+    const float c = std::cos(lean), s = std::sin(lean);
+    entry.half_x = std::fabs(half_x * c) + std::fabs(half_y * s);
+    entry.half_y = std::fabs(half_x * s) + std::fabs(half_y * c);
+    // (A region never given its place is no button.)
+    if (half_x <= 0.0f || half_y <= 0.0f) entry.half_x = entry.half_y = 0.0f;
+    constexpr float sx[4] = {-1, -1, 1, 1}, sy[4] = {1, -1, -1, 1};
+    for (int n = 0; n < 4; ++n) {
+        const float dx = sx[n] * half_x, dy = sy[n] * half_y;
+        entry.corner_x[n] = x + dx * c - dy * s;
+        entry.corner_y[n] = y + dx * s + dy * c;
+    }
+    return sFocus[pad].Add(entry) ? 1 : 0;
+}
+
+void mscharged_tweak_menu_target_gone(const void* target)
+{
+    for (auto& focus : sFocus) focus.Forget(target);
+}
+
+void mscharged_tweak_menu_target_kind(int kind) { sTargetKind = kind; }
+
+bool mscharged_tweak_menu_focus(int pad, float* x, float* y)
+{
+    if (pad < 0 || pad > 3 || !sDpad.focus[pad]) return false;
+    const auto* shown = sFocus[pad].Shown();
+    *x = shown ? shown->x : -999.0f;
+    *y = shown ? shown->y : -999.0f;
+    return true;
+}
+
 // Tweak patch 0140: Recharged's DOMINATION DRAFT stands in for the online
 // draft screen (its navigation's BACK stays hidden), and its BACK is the
 // screen's.
@@ -965,6 +1031,18 @@ bool mscharged_tweak_menu_scene_hidden(unsigned long scene)
 
 void mscharged_tweak_menus_frame(void)
 {
+    {
+        using Clock = std::chrono::steady_clock;
+        static Clock::time_point last{};
+        const auto now = Clock::now();
+        const double seconds = last == Clock::time_point{} ? 0.0 : std::chrono::duration<double>(now - last).count();
+        last = now;
+        for (int pad = 0; pad < 4; ++pad) {
+            if (!sDpad.focus[pad]) continue;
+            // (A long frame repeats a held direction once at most.)
+            sFocus[pad].EndFrame(sDpad.held[pad], std::exchange(sDpad.pressed[pad], 0u), std::min(seconds, 0.1));
+        }
+    }
     // The front end's Options: once Recharged's menu stands in for them, the
     // navigation's own BACK in the corner goes (the menu has its own).
     static const OptionsScene* navigationHidden = nullptr;
@@ -1147,6 +1225,31 @@ extern "C" __attribute__((visibility("default"))) bool charged_menu_hub(const Ch
     return true;
 }
 
+extern "C" __attribute__((visibility("default"))) void charged_menu_dpad(ChargedMenuDpad* dpad, unsigned size)
+{
+    if (!dpad || size != sizeof(ChargedMenuDpad)) return;
+    for (int pad = 0; pad < 4; ++pad) {
+        if (!dpad->focus[pad] && sDpad.focus[pad]) sFocus[pad] = {};
+        sDpad.focus[pad] = dpad->focus[pad];
+        sDpad.held[pad] = dpad->held[pad];
+        // Kept until the game's next frame takes them.
+        sDpad.pressed[pad] |= dpad->pressed[pad];
+        dpad->off_ball[pad] = 0;
+    }
+    const unsigned state = nlTaskManager::m_pInstance ? nlTaskManager::m_pInstance->mCurrentState : 0;
+    dpad->match = g_pGame && g_pBall && !sPointerInputEnabled && !FrontEnd::m_bInPauseMenuState
+               && (state == TASK_GAMEPLAY || state == TASK_PAUSED);
+    // (Over a network the pads are not the players' own numbers.)
+    if (!dpad->match || (g_pNetworkSession && g_pNetworkSession->IsLiveNetworkGame())) return;
+    for (int side = 0; side < 2; ++side)
+        for (int n = 0; g_pTeams[side] && n < 5; ++n) {
+            cPlayer* player = g_pTeams[side]->GetPlayer(n);
+            DetInput* input = player ? player->GetGlobalPad() : nullptr;
+            const int pad = input ? input->GetPadID() : -1;
+            if (pad >= 0 && pad < 4) dpad->off_ball[pad] = OffBall(player);
+        }
+}
+
 extern "C" __attribute__((visibility("default"))) bool charged_menu_snapshot(ChargedMenuSnapshot* snapshot,
                                                                              unsigned size)
 {
@@ -1201,6 +1304,13 @@ extern "C" __attribute__((visibility("default"))) bool charged_menu_snapshot(Cha
     s.main_pointer_x = mainResting ? sMainPointerX : kNowhere;
     s.main_pointer_y = mainResting ? sMainPointerY : kNowhere;
     s.main_presses = sMainPresses;
+    for (int pad = 0; pad < 4; ++pad) {
+        const auto* shown = sDpad.focus[pad] ? sFocus[pad].Shown() : nullptr;
+        if (!shown) continue;
+        s.focus[pad].shown = 1;
+        std::copy(std::begin(shown->corner_x), std::end(shown->corner_x), s.focus[pad].x);
+        std::copy(std::begin(shown->corner_y), std::end(shown->corner_y), s.focus[pad].y);
+    }
     s.main_press_x = sMainPressX;
     s.main_press_y = sMainPressY;
     // Not before its scene is loaded and created (its buttons' instances are

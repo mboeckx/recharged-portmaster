@@ -118,6 +118,7 @@ std::uint32_t TakeNativeWpadButtonPresses();
 // hold, also while a card holds) and the panel reads their buttons; released,
 // a player's buttons reach the game again once all of them are up.
 void SetNativeWpadPanelHold(bool hold);
+bool NativeWpadPanelHeld();
 struct NativeWpadPanelButtons
 {
     // Each channel's WPAD_BUTTON_* bits held, without the mouse's A and B and

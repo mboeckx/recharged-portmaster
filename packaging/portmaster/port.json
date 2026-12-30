@@ -1,0 +1,36 @@
+{
+  "version": 4,
+  "name": "strikerscharged.zip",
+  "items": [
+    "Mario Strikers Charged.sh",
+    "strikerscharged"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "Mario Strikers Charged",
+    "porter": [
+      "Community"
+    ],
+    "desc": "Recharged, the native port of Mario Strikers Charged, with a cel-shaded look and D-pad controls for RK3326 handhelds.",
+    "desc_md": null,
+    "inst": "Copy your own disc image (ISO, WBFS or RVZ) to ports/strikerscharged/game/.",
+    "inst_md": null,
+    "genres": [
+      "sports",
+      "action"
+    ],
+    "image": null,
+    "rtr": false,
+    "exp": true,
+    "runtime": [],
+    "store": [],
+    "availability": "paid",
+    "reqs": [
+      "opengl"
+    ],
+    "arch": [
+      "aarch64"
+    ],
+    "min_glibc": "2.39"
+  }
+}

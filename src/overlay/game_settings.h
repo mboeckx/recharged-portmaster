@@ -32,6 +32,11 @@ struct GameSettingsModel
     bool performance_numbers = false; // FPS, GPU and CPU over the picture
     int performance_corner = 1;       // kPerformanceCorners' order: top left, top right, ...
     bool performance_mode = false;    // lighter stadiums, from the next match
+#if defined(MSCHARGED_GLES)
+    bool cel_shading = false, outlines = false; // the characters' cel look
+    int outline_thickness = 100;                // percent
+    bool simple_textures = false;               // from the next match
+#endif
     // The picture's style: 0 modern, 1 the original TV's; modern pictures
     // drawn at another size than the window are smooth or sharp
     // (upscaling_shown), the TV's has its border or not.
@@ -240,6 +245,12 @@ enum class GameSetting
     LogWindow,
     PerformanceCorner, // value: the kPerformanceCorners index
     PerformanceMode,
+#if defined(MSCHARGED_GLES)
+    CelShading,
+    Outlines,
+    OutlineThickness, // value: percent
+    SimpleTextures,
+#endif
     PictureStyle,      // value: 0 modern, 1 original TV
     Upscaling,         // value: 0 smooth, 1 sharp
     TvBorder,

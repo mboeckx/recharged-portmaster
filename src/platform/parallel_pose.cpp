@@ -335,7 +335,7 @@ __attribute__((visibility("default"))) void charged_configure_parallel_jobs(cons
 void mscharged_tweak_pose_begin(void)
 {
     sJobCount = sAllCount = 0;
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
     if (!sConfigured || Mode() == 0) return;
 #else
     if (!sConfigured || !mscharged_tweak_replay_playing() || Mode() == 0) return;

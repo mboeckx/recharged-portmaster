@@ -38,6 +38,7 @@ enum class GameTweak : unsigned
     MatchPoint = 14,
     OverrideRetailMenus = 15,
     StatsFirst = 16,
+    SuperStrikes = 17,
 };
 
 struct GameTweakInfo
@@ -49,12 +50,19 @@ struct GameTweakInfo
     bool on_by_default = false; // recommended to every player: on without its [gameplay] key
 };
 
-inline constexpr std::array<GameTweakInfo, 15> kGameTweaks{{
+inline constexpr std::array<GameTweakInfo, 16> kGameTweaks{{
     {GameTweak::SkipIntro, "skip_intro", "Skip intro", "Starts at the main menu, without the intro screens and movie."},
     {GameTweak::FastMenus, "fast_menus", "Fast menus", "Skips the transitions between menu screens."},
     {GameTweak::StatsFirst, "stats_first", "Stats first",
      "After VS and online matches, the results open on the stats. Scroll up for the newspaper."},
     {GameTweak::NoMegaStrikes, "no_mega_strikes", "No Mega Strikes", "Mega Strikes are off for both teams."},
+    {GameTweak::SuperStrikes, "super_strikes", "Super Strikes",
+     "Captains shoot the Super Strike of Super Mario Strikers instead of the Mega Strike.",
+#if defined(MSCHARGED_GLES)
+     true},
+#else
+     false},
+#endif
     {GameTweak::UnlockAll, "unlock_all", "Unlock everything",
      "Unlocks all characters, stadiums and cheats without changing your save."},
     {GameTweak::CpuVsCpu, "cpu_vs_cpu", "CPU vs CPU",

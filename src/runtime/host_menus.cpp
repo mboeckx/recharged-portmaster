@@ -1604,6 +1604,39 @@ void HostMenus::DrawGameCursors(float width, float height)
         DrawCursorQuad(drawList, frame, menu_.quads[n], 0.0f, 0.0f);
 }
 
+bool HostMenus::FocusToDraw() const
+{
+    if (!known_ || (shown_ && !leaving_)) return false;
+    return std::any_of(std::begin(menu_.focus), std::end(menu_.focus), [](const auto& focus) { return focus.shown != 0; });
+}
+
+void HostMenus::DrawFocus(float width, float height)
+{
+    if (!FocusToDraw()) return;
+    const auto now = Clock::now();
+    const Frame frame = Locate(width, height, now);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    // It breathes, so it shows on any of the game's colours.
+    const double beat = std::fmod(std::chrono::duration<double>(now.time_since_epoch()).count(), 1.2) / 1.2;
+    const float light = 0.5f + 0.5f * float(std::cos(beat * 6.283185307));
+    const ImU32 gold = IM_COL32(255, int(190.0f + 45.0f * light), int(40.0f + 110.0f * light), 255);
+    const float thick = std::max(2.0f, 3.0f * frame.unit);
+    for (const auto& focus : menu_.focus) {
+        if (!focus.shown) continue;
+        // A little outside the button, but on the screen.
+        const float mx = (focus.x[0] + focus.x[2]) * 0.5f, my = (focus.y[0] + focus.y[2]) * 0.5f;
+        ImVec2 corner[4];
+        for (int n = 0; n < 4; ++n) {
+            corner[n] = frame.FromGameUnits(focus.x[n] + (focus.x[n] > mx ? 3.0f : -3.0f),
+                                            focus.y[n] + (focus.y[n] > my ? 3.0f : -3.0f));
+            corner[n].x = std::clamp(corner[n].x, thick, width - thick);
+            corner[n].y = std::clamp(corner[n].y, thick, height - thick);
+        }
+        drawList->AddPolyline(corner, 4, IM_COL32(0, 0, 0, 200), ImDrawFlags_Closed, thick * 2.0f);
+        drawList->AddPolyline(corner, 4, gold, ImDrawFlags_Closed, thick);
+    }
+}
+
 std::optional<ImVec2> HostMenus::MainMenuPointer(float width, float height) const
 {
     // (-9999 when nowhere: the game's own "no position" is -999.)

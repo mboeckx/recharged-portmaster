@@ -22,7 +22,7 @@
 #include <iterator>
 #include <string>
 
-#if !defined(__SWITCH__) // the Switch's ImGui runs without its SDL3 backend
+#if !defined(MSCHARGED_SDL3ON2) // the Switch's ImGui runs without its SDL3 backend
 // Dear ImGui's SDL3 backend (built with Aurora): an SDL key's ImGui key.
 ImGuiKey ImGui_ImplSDL3_KeyEventToImGuiKey(SDL_Keycode keycode, SDL_Scancode scancode);
 #endif
@@ -110,7 +110,7 @@ struct MenuInputLayer {
             io.AddKeyEvent(ImGuiMod_Shift, (key->modifiers & SDL_KMOD_SHIFT) != 0);
             io.AddKeyEvent(ImGuiMod_Alt, (key->modifiers & SDL_KMOD_ALT) != 0);
             io.AddKeyEvent(ImGuiMod_Super, (key->modifiers & SDL_KMOD_GUI) != 0);
-#if !defined(__SWITCH__)
+#if !defined(MSCHARGED_SDL3ON2)
             const ImGuiKey imguiKey = ImGui_ImplSDL3_KeyEventToImGuiKey(key->keycode, key->scancode);
             io.AddKeyEvent(imguiKey, key->pressed);
             io.SetKeyEventNativeData(imguiKey, int(key->keycode), int(key->scancode), int(key->scancode));
@@ -197,7 +197,7 @@ void MenuInput::Capture(bool on)
         io.ClearInputMouse();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
         io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-#if !defined(__SWITCH__) // no mouse on the Switch
+#if !defined(MSCHARGED_SDL3ON2) // no mouse on the Switch
         float x = 0, y = 0;
         if (mousePoints_ && window_ && SDL_GetMouseFocus() == window_) {
             SDL_GetMouseState(&x, &y);
@@ -255,7 +255,7 @@ void MenuInput::SetTyping(bool typing)
     if (typing == typing_) return;
     typing_ = typing;
     platform::SetHotkeysTyping(typing);
-#if !defined(__SWITCH__) // no keyboard on the Switch
+#if !defined(MSCHARGED_SDL3ON2) // no keyboard on the Switch
     if (window_) {
         if (typing) SDL_StartTextInput(window_);
         else SDL_StopTextInput(window_);

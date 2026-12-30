@@ -1,0 +1,95 @@
+From: mscharged-port
+Subject: Set how wide the outlines are
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+The width was in the shader; a draw's state carries it now, so a setting changes
+it without making a shader again.
+
+diff --git a/include/aurora/gfx.h b/include/aurora/gfx.h
+index 77df4d9..a9b7de2 100644
+--- a/include/aurora/gfx.h
++++ b/include/aurora/gfx.h
+@@ -62,6 +62,9 @@ void aurora_set_gx_phase_timing(bool enabled);
+ // Cel look, any time: characters lit in steps, and outlines around them
+ // (AuroraGXSetCel). Off by default.
+ void aurora_set_cel_look(bool shading, bool outlines);
++// How wide the outlines are, in pixels of a 480-line picture (2 at first), any
++// time: no shader is made again for it.
++void aurora_set_cel_outline_width(float pixels);
+ // Simpler textures, for those uploaded from now on: a texture with mipmaps
+ // starts at the first of them no larger than this many pixels on its longer
+ // side; characters' may be larger than the rest. 0: every texture as it is.
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index 05e7fca..7bf3e47 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -1007,6 +1007,11 @@ void aurora_set_cel_look(bool shading, bool outlines) {
+   aurora::gx::g_celOutlines.store(outlines, std::memory_order_relaxed);
+ }
+ 
++void aurora_set_cel_outline_width(float pixels) {
++  aurora::gx::g_celOutlineEighths.store(static_cast<uint32_t>(std::clamp(pixels, 0.0f, 31.0f) * 8.0f + 0.5f),
++                                        std::memory_order_relaxed);
++}
++
+ void aurora_set_texture_limit(uint32_t world, uint32_t characters) {
+   aurora::gx::g_textureLimit.store(world, std::memory_order_relaxed);
+   aurora::gx::g_characterTextureLimit.store(characters, std::memory_order_relaxed);
+diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
+index 04fdf28..0320f67 100644
+--- a/lib/gx/command_processor.cpp
++++ b/lib/gx/command_processor.cpp
+@@ -783,7 +783,8 @@ void push_cel_outlines() noexcept {
+       draw.bindGroups = {};
+       draw.uniformRange = uniform;
+       draw.dstAlpha = UINT32_MAX;
+-      draw.immediateData.drawFlags = state.arrayLeMask;
++      draw.immediateData.drawFlags =
++          state.arrayLeMask | (g_celOutlineEighths.load(std::memory_order_relaxed) << DrawFlagOutlineShift);
+       gfx::push_draw_command(draw);
+     }
+     // The next draw must not merge into an outline.
+diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
+index 80ec0dd..7b8191b 100644
+--- a/lib/gx/gx.hpp
++++ b/lib/gx/gx.hpp
+@@ -85,6 +85,7 @@ enum DirtyFlag : u8 {
+ constexpr u32 DrawFlagArrayLittleEndian = 0xFFF; // bit (attribute - GX_VA_POS) per vertex array
+ constexpr u32 DrawFlagFogTypeShift = 16;          // GXFogType, 4 bits
+ constexpr u32 DrawFlagFogRange = 1u << 20;        // fog range adjustment
++constexpr u32 DrawFlagOutlineShift = 21;          // a cel outline's width, 8 bits: eighths of a 480-line pixel
+ 
+ struct DrawImmediateData {
+   u32 vtxStart = 0;
+@@ -552,6 +553,7 @@ struct PipelineOptions;
+ 
+ // The cel look and simpler textures (aurora/gfx.h).
+ inline std::atomic<bool> g_celShading{false}, g_celOutlines{false};
++inline std::atomic<u32> g_celOutlineEighths{16};
+ inline std::atomic<u32> g_textureLimit{0}, g_characterTextureLimit{0};
+ 
+ struct GXBindGroups {
+diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
+index 9fc6ed6..2d64e15 100644
+--- a/lib/gx/shader.cpp
++++ b/lib/gx/shader.cpp
+@@ -1254,13 +1254,14 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+       "\n    let mv_nrm = select(nrm_tmp, normalize(nrm_tmp), dot(nrm_tmp, nrm_tmp) > 1e-10);",
+       vtx_attr(config, GX_VA_NRM));
+   if (outline) {
+-    // Two pixels of a 480-line picture, wherever the character is.
+-    vtxXfrAttrsPre +=
++    // As wide wherever the character is.
++    vtxXfrAttrsPre += fmt::format(
+         "\n    let rim = (vec4f(mv_nrm, 0.0) * ubuf.proj).xy * ubuf.render_viewport_size;"
+         "\n    let rim_length = length(rim);"
+         "\n    let rim_px = select(vec2f(0.0), rim / rim_length, rim_length > 1e-6) * "
+-        "(ubuf.render_viewport_size.y * (2.0 / 480.0));"
+-        "\n    out.pos = vec4f(out.pos.xy + rim_px * 2.0 / ubuf.render_viewport_size * out.pos.w, out.pos.zw);";
++        "(ubuf.render_viewport_size.y * f32((imm.draw_flags >> {}u) & 255u) / (8.0 * 480.0));"
++        "\n    out.pos = vec4f(out.pos.xy + rim_px * 2.0 / ubuf.render_viewport_size * out.pos.w, out.pos.zw);",
++        DrawFlagOutlineShift);
+   }
+   if constexpr (EnableNormalVisualization) {
+     vtxOutAttrs += fmt::format("\n    @location({}) nrm: vec3f,", vtxOutIdx++);

@@ -80,6 +80,13 @@ int main()
             const auto longest = summary.find("Longest frames:");
             Check(longest != std::string::npos && summary.find("      40 ", longest) < summary.find("      70 ", longest),
                   "Longest frames are listed first");
+            // The one-line summary of a log in memory: once the time is over, then anew.
+            Check(log.TakeShortSummary(10.0).empty() && log.Records().size() == 100, "Too early for a short summary");
+            const std::string brief = log.TakeShortSummary(1.5);
+            Check(Contains(brief, "Frames (Menus): 55.") && Contains(brief, "ms p50 17 p95 17 max 120")
+                      && Contains(brief, "game cpu 4.0") && Contains(brief, "new pipelines 3"),
+                  "Short summary");
+            Check(log.Records().empty() && log.TakeShortSummary(0.0).empty(), "A short summary forgets its records");
         }
         {
             // Frames tagged with an arena get their own summary after the context.

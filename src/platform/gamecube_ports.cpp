@@ -8,7 +8,7 @@
 #include <map>
 #include <mutex>
 
-#if defined(__SWITCH__)
+#if defined(MSCHARGED_SDL3ON2)
 // The console lists its own controllers, whatever they are plugged into.
 namespace mscharged::platform {
 bool IsGameCubeAdapterPad(std::uint16_t, std::uint16_t) { return false; }

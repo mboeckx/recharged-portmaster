@@ -283,6 +283,45 @@ void FrameTimingLog::Add(const FrameTimingRecord& record)
     if (record.index % 60 == 59) std::fflush(file_);
 }
 
+std::string FrameTimingLog::TakeShortSummary(double seconds)
+{
+    std::int64_t total = 0;
+    for (const auto& record : records_) total += record.duration_ns;
+    if (records_.empty() || static_cast<double>(total) < seconds * 1e9) return {};
+
+    const double count = static_cast<double>(records_.size());
+    std::vector<std::int64_t> sorted;
+    sorted.reserve(records_.size());
+    double gameCpu = 0, processCpu = 0, draws = 0, uploads = 0;
+    std::uint64_t pipelines = 0;
+    std::array<double, kFramePhaseCount> phases{};
+    for (const auto& record : records_) {
+        sorted.push_back(record.duration_ns);
+        gameCpu += Ms(record.game_cpu_ns);
+        processCpu += Ms(record.process_cpu_ns);
+        draws += record.draws;
+        uploads += record.texture_upload_bytes / 1024.0;
+        pipelines += record.pipelines_created;
+        for (unsigned phase = 0; phase < kFramePhaseCount; ++phase) phases[phase] += record.phases[phase] / 1e6;
+    }
+    std::sort(sorted.begin(), sorted.end());
+    const auto ms = [&](unsigned phase) { return phases[phase] / count; };
+    char line[512];
+    std::snprintf(line, sizeof line,
+                  "Frames (%s): %.1f/s, ms p50 %.0f p95 %.0f max %.0f | game cpu %.1f (send %.1f update %.1f audio %.1f)"
+                  " | waits: prior %.1f parse %.1f done %.1f retrace %.1f | fifo %.1f cpu %.1f"
+                  " | render %.1f cpu %.1f gpu wait %.1f acquire %.1f present %.1f"
+                  " | process cpu %.1f, draws %.0f, uploads %.0f KB, new pipelines %" PRIu64,
+                  ArenaName(records_.back().arena), count * 1e9 / static_cast<double>(total),
+                  Ms(sorted[sorted.size() / 2]), Ms(sorted[sorted.size() * 95 / 100]), Ms(sorted.back()),
+                  gameCpu / count, ms(kPhaseSend), ms(kPhaseUpdate), ms(kPhaseAudio), ms(kPhasePriorWait),
+                  ms(kPhaseParseWait), ms(kPhaseDoneWait), ms(kPhaseRetraceWait), ms(kPhaseFifoParse),
+                  ms(kPhaseFifoParseCpu), ms(kPhaseRender), ms(kPhaseRenderCpu), ms(kPhaseGpuWait), ms(kPhaseAcquire),
+                  ms(kPhasePresent), processCpu / count, draws / count, uploads / count, pipelines);
+    records_.clear();
+    return line;
+}
+
 std::string FrameTimingLog::Summary() const
 {
     std::string text = context_.empty() ? std::string() : context_ + "\n";

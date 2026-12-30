@@ -48,6 +48,10 @@
     "options": "OPTIONS",
     "quit": "QUIT RECHARGED"
   },
+  "handheld": {
+    "back": "Back to the game",
+    "keys": "D-pad: choose and change   A: next   B: back"
+  },
   "quit": {
     "title": "QUIT",
     "note": "Quit Recharged? The game closes.",
@@ -101,6 +105,7 @@
     "rendering": "RENDERING",
     "resolution": "3D resolution",
     "resolution_about": "Full draws the 3D at {{full}}, Native at the Wii's {{native}}.",
+    "resolution_match": "Match resolution",
     "resolution_full": "Full",
     "resolution_native": "Native",
     "performance_numbers": "Performance numbers",
@@ -117,6 +122,14 @@
     "sharp": "SHARP",
     "performance_mode": "Performance mode",
     "performance_mode_about": "No crowd, ambient effects or bloom, from the next match. Gameplay is unchanged.",
+    "cel_shading": "Cel shading",
+    "cel_shading_about": "Characters are lit in steps, like a cartoon.",
+    "outlines": "Outlines",
+    "outlines_about": "A dark outline around the characters.",
+    "outline_thickness": "Outline thickness",
+    "outline_thickness_about": "How wide the characters' outline is.",
+    "simple_textures": "Simple textures",
+    "simple_textures_about": "Small textures in 3D scenes, for a higher frame rate. Menus stay sharp. From the next match.",
     "motion": "MOTION",
     "vsync": "VSync",
     "vsync_about": "Shows each frame in step with the display, without tearing.",

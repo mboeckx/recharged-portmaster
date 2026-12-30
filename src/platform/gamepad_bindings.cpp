@@ -266,6 +266,12 @@ std::array<std::string, GamepadActionCount> DefaultGamepadInputs(SDL_GamepadType
     return inputs;
 }
 
+GamepadBindings SticklessGamepadBindings() {
+    std::array<std::string, GamepadActionCount> inputs;
+    for (std::size_t n = 0; n < GamepadActionCount; ++n) inputs[n] = kGamepadActions[n].stickless;
+    return ParseGamepadBindings(inputs);
+}
+
 Sint16 GamepadTriggerThreshold(int press) {
     // 50 % is kGamepadTriggerPressed, the threshold before press points.
     return Sint16(std::min(std::clamp(press, 0, 100) * 32768 / 100, 32767));

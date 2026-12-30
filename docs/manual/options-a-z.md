@@ -88,6 +88,7 @@ Every option by its name: choose one to read what it does, or see where to chang
 | [Speaker volume](options-controls.md#wii-remote) | The game, CONTROLS |
 | [Stats first](options-gameplay.md#menus) | The game, GAMEPLAY |
 | [Sticks](options-controls.md#a-gamepads-page) | The game, CONTROLS |
+| [Super Strikes](options-gameplay.md#competitive) | The game, GAMEPLAY |
 | [Super Team](options-file.md#super-team) | The settings file |
 | [Text language](options-launcher.md#game-language) | The launcher, GAME |
 | [Texture packs](options-extras.md#the-options) | The launcher, EXTRAS |

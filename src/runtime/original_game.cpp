@@ -131,6 +131,10 @@ extern std::atomic<bool> g_switchFrameLogging;
 #include "runtime/host_overlay.h"
 #include "runtime/parallel_jobs.h"
 #include "runtime/menu_input.h"
+#if defined(MSCHARGED_GLES) && !defined(MSCHARGED_HAS_GAME_OVERLAY)
+#define MSCHARGED_HANDHELD_MENU 1
+#include "runtime/handheld_menu.h"
+#endif
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
 #include "runtime/draft_cards.h"
 #include "runtime/host_menus.h"
@@ -185,6 +189,18 @@ extern std::atomic<bool> g_switchFrameLogging;
 #include "net/so_resolve.h"
 #endif
 namespace aurora { extern AuroraConfig g_config; }
+#if defined(MSCHARGED_GLES)
+namespace {
+// [display] cel_shading, outlines and simple_textures. The characters keep
+// twice the texture size of the rest: their faces are what one looks at.
+void ApplyHandheldLook(const mscharged::Settings& settings)
+{
+    aurora_set_cel_look(settings.cel_shading,settings.outlines);
+    aurora_set_cel_outline_width(2.0f*float(settings.outline_thickness)/100.0f);
+    aurora_set_texture_limit(settings.simple_textures?64u:0u,settings.simple_textures?128u:0u);
+}
+}
+#endif
 extern "C" bool __OSInitSTM();
 // Whole original OSRtc software/cache owner, linked once into the host.
 extern "C" void __OSInitSram();
@@ -196,6 +212,8 @@ std::string ResolutionName(std::string_view resolution)
 {
     if(resolution=="window") return mscharged::texts::T("menus.display.resolution_full");
     if(resolution=="native") return mscharged::texts::T("menus.display.resolution_native");
+    if(resolution=="0.75x") return "75%";
+    if(resolution=="0.5x") return "50%";
     return std::string(resolution);
 }
 // Aurora's FIFO retains every recorded command until a drain; publishing only
@@ -1265,6 +1283,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
             // display.resolution: the source EFB's render size. Viewport, scissor,
             // copies and pixel accesses map the game's 640x448 coordinates onto it.
             efbScale=mscharged::RenderScale(launch.settings.resolution);
+            if(efbScale<1.0f) efbScale=0.0f; // (a match's alone, applyRenderScale)
             // window: one EFB pixel per window pixel of the displayed 4:3/16:9
             // picture (the whole window when it fills it). Locked for every
             // resolution: the 3D resolution hotkeys can switch to it.
@@ -1278,6 +1297,9 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // Warm the actual selected GPU/backend before any original module
         // constructors, clocks or input/audio owners. The helper pumps resize
         // events before preparing the final targets and keeps the window live.
+#if defined(MSCHARGED_GLES)
+        ApplyHandheldLook(launch.settings);
+#endif
         bool graphicsPrepared=false;
         try {
             graphicsPrepared=mscharged::runtime::PrepareGraphicsForGame(
@@ -1745,7 +1767,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // they help only replays, so only a program that plays one starts them.
         // RECHARGED_PARALLEL_POSE=0 turns them off.
         std::unique_ptr<mscharged::runtime::ParallelJobs> parallelJobs;
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(MSCHARGED_GLES)
         {
             const auto configureJobs=reinterpret_cast<ChargedConfigureParallelJobsFunction>(
                 mscharged::platform::FindNativeModuleSymbol(module,"charged_configure_parallel_jobs"));
@@ -1754,7 +1776,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
             if(configureJobs && workers && !(setting && std::strcmp(setting,"0")==0)) {
                 parallelJobs=std::make_unique<mscharged::runtime::ParallelJobs>(workers);
                 configureJobs(parallelJobs->Table());
-                std::fprintf(stderr,"Switch: parallel character posing enabled on %u worker threads\n",workers);
+                std::fprintf(stderr,"Parallel character posing enabled on %u worker threads\n",workers);
             }
         }
 #else
@@ -1941,6 +1963,11 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // place of their board's (tweak patch 0102).
         auto menuHub=reinterpret_cast<ChargedMenuHubFunction>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_menu_hub"));
+        // A pad without sticks moves a focus in the game's menus (tweak patch 0146).
+        auto menuDpad=reinterpret_cast<ChargedMenuDpadFunction>(
+            mscharged::platform::FindNativeModuleSymbol(module,"charged_menu_dpad"));
+        if(!menuDpad)
+            mscharged::platform::SessionLogLine("Menus: the game module has no charged_menu_dpad; the D-pad moves a pointer");
         std::optional<mscharged::platform::DiscordPresence> discordPresence;
         std::optional<mscharged::platform::GamePresence> gamePresence;
         const bool discordOwnApplication=!launch.settings.discord_application_id.empty();
@@ -2317,6 +2344,12 @@ int mscharged::RunOriginalGame(int argc, char** argv,
             windowMemory.emplace(host.window,launch.config.path);
         // The 3D resolution the hotkeys step from, for this run.
         std::string renderResolution=launch.settings.resolution;
+        // Below Native only a match is drawn smaller: the menus' text stays sharp.
+        bool drawsMatch=false;
+        const auto applyRenderScale=[&] {
+            const float scale=mscharged::RenderScale(renderResolution);
+            VISetFrameBufferScale(scale<1.0f && !drawsMatch?0.0f:scale);
+        };
         // Once a second after a game frame, the network numbers: the overlay's
         // LAT in network sessions and DLY and RB in network matches with
         // rollback; and in those matches at most 60 FPS (kRollbackFrameRate).
@@ -2544,7 +2577,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 if(!challengeSound) challengeSound.emplace();
                 challengeSound->Play(float(launch.settings.master_volume)/100.0f);
             }
-#if !defined(__SWITCH__) // no window to flash on the Switch
+#if !defined(MSCHARGED_SDL3ON2) // no window to flash on the Switch and handhelds
             if(host.window && !(SDL_GetWindowFlags(host.window)&SDL_WINDOW_INPUT_FOCUS))
                 SDL_FlashWindow(host.window,SDL_FLASH_UNTIL_FOCUSED);
 #endif
@@ -3170,6 +3203,124 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 return game.game_state==1 || game.game_state==5 || game.game_state==6; // kick-off, play, overtime
             });
         }
+#if defined(MSCHARGED_HANDHELD_MENU)
+        // Without Recharged's menus: the frame around the button that has the
+        // focus in the game's menus, and SELECT's page of settings.
+        mscharged::runtime::HandheldMenu handheldMenu;
+        ChargedMenuSnapshot handheldSnapshot{};
+        if(menuInput) menuInput->SetMenuKeys([&](mscharged::runtime::MenuInput::MenuKey key,int channel) {
+            if(key!=mscharged::runtime::MenuInput::MenuKey::Recharged) return;
+            if(handheldMenu.IsOpen()) {
+                handheldMenu.Close();
+                menuInput->ClosePages();
+            } else {
+                handheldMenu.Open();
+                menuInput->OpenPages(channel,true);
+            }
+        });
+        const auto serviceHandheldMenu=[&](std::chrono::steady_clock::time_point now) {
+            namespace texts=mscharged::texts;
+            const bool known=menuSnapshot && menuSnapshot(&handheldSnapshot,sizeof handheldSnapshot);
+            if(known && (handheldSnapshot.match!=0)!=drawsMatch) {
+                drawsMatch=handheldSnapshot.match!=0;
+                applyRenderScale();
+            }
+            if(!hostOverlay) return;
+            enum : int { Cel, Outlines, Thickness, Textures, Resolution, Numbers, Resume, Quit };
+            auto& settings=launch.settings;
+            if(const auto change=handheldMenu.TakeChange()) {
+                const auto [item,step]=*change;
+                // A goes on to the next value as right does, round at the end.
+                std::function<void(mscharged::Settings&)> save;
+                switch(item) {
+                case Cel:
+                    settings.cel_shading=!settings.cel_shading;
+                    save=[on=settings.cel_shading](mscharged::Settings& s) { s.cel_shading=on; };
+                    break;
+                case Outlines:
+                    settings.outlines=!settings.outlines;
+                    save=[on=settings.outlines](mscharged::Settings& s) { s.outlines=on; };
+                    break;
+                case Thickness: {
+                    int next=settings.outline_thickness+(step<0?-25:25);
+                    if(step==0 && next>mscharged::kMaxOutlineThickness) next=mscharged::kMinOutlineThickness;
+                    settings.outline_thickness=std::clamp(next,mscharged::kMinOutlineThickness,
+                        mscharged::kMaxOutlineThickness);
+                    save=[value=settings.outline_thickness](mscharged::Settings& s) { s.outline_thickness=value; };
+                    break;
+                }
+                case Textures:
+                    settings.simple_textures=!settings.simple_textures;
+                    save=[on=settings.simple_textures](mscharged::Settings& s) { s.simple_textures=on; };
+                    break;
+                case Resolution: {
+                    const auto& all=mscharged::kRenderResolutions;
+                    const int count=int(all.size());
+                    const auto found=std::find(all.begin(),all.end(),renderResolution);
+                    int at=found==all.end() ? count-1 : int(found-all.begin());
+                    at=step==0 ? (at+count-1)%count : std::clamp(at+step,0,count-1);
+                    settings.resolution=renderResolution=std::string(all[std::size_t(at)]);
+                    applyRenderScale();
+                    save=[value=renderResolution](mscharged::Settings& s) { s.resolution=value; };
+                    break;
+                }
+                case Numbers:
+                    settings.fps_overlay=!settings.fps_overlay;
+                    hostOverlay->SetPerformance(settings.fps_overlay
+                        ? std::optional(mscharged::runtime::ParseOverlayCorner(settings.fps_overlay_corner)
+                            .value_or(mscharged::runtime::OverlayCorner::TopRight)) : std::nullopt);
+                    save=[on=settings.fps_overlay](mscharged::Settings& s) { s.fps_overlay=on; };
+                    break;
+                case Resume:
+                    handheldMenu.Close();
+                    if(menuInput) menuInput->ClosePages();
+                    break;
+                case Quit: {
+                    SDL_Event quit{};
+                    quit.type=SDL_EVENT_QUIT;
+                    SDL_PushEvent(&quit);
+                    break;
+                }
+                default: break;
+                }
+                if(item<=Textures) ApplyHandheldLook(settings);
+                if(save) try { mscharged::SaveSettings(launch.config.path,save); }
+                catch(const std::exception& error) {
+                    mscharged::platform::SessionLogLine(std::string("Settings: not saved: ")+error.what());
+                }
+            }
+            if(handheldMenu.TakeBack() && handheldMenu.IsOpen()) {
+                handheldMenu.Close();
+                if(menuInput) menuInput->ClosePages();
+            }
+            const bool focus=known && !handheldMenu.IsOpen() && mscharged::runtime::MenuFocusShown(handheldSnapshot);
+            if(!handheldMenu.IsOpen() && !focus) { hostOverlay->SetLayer({}); return; }
+            if(handheldMenu.IsOpen()) {
+                const auto onOff=[](bool on) { return std::string(texts::T(on ? "menus.common.on" : "menus.common.off")); };
+                handheldMenu.SetPage("RECHARGED",{
+                    {texts::T("menus.display.cel_shading"),onOff(settings.cel_shading)},
+                    {texts::T("menus.display.outlines"),onOff(settings.outlines)},
+                    {texts::T("menus.display.outline_thickness"),std::to_string(settings.outline_thickness)+"%"},
+                    {texts::T("menus.display.simple_textures"),onOff(settings.simple_textures)},
+                    {texts::T("menus.display.resolution_match"),ResolutionName(renderResolution)},
+                    {texts::T("menus.display.performance_numbers"),onOff(settings.fps_overlay)},
+                    {texts::T("menus.handheld.back"),{}},
+                    {texts::T("menus.quit.quit"),{}},
+                },texts::T("menus.handheld.keys"));
+            }
+            hostOverlay->SetLayer([&,focus,now](ImDrawList* draw,ImFont* font) {
+                const auto size=aurora_get_window_size();
+                mscharged::runtime::HandheldMenu::Picture picture{0,0,float(size.native_fb_width),float(size.native_fb_height)};
+                AuroraVIPresentedGeometry geometry{};
+                if(aurora_get_presented_video_geometry(&geometry) && geometry.viewport_width>0 && geometry.viewport_height>0
+                   && geometry.surface_width==size.native_fb_width && geometry.surface_height==size.native_fb_height)
+                    picture={geometry.viewport_x,geometry.viewport_y,geometry.viewport_width,geometry.viewport_height};
+                if(focus) mscharged::runtime::DrawMenuFocus(draw,handheldSnapshot,picture,
+                    std::chrono::duration<double>(now.time_since_epoch()).count());
+                handheldMenu.Draw(draw,font,picture);
+            });
+        };
+#endif
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
         // The menus' online pages (the player's set, friends online, players
         // available, with their data from the server on a thread of its own
@@ -3981,6 +4132,12 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 if(launch.settings.fps_overlay_corner==mscharged::overlay::kPerformanceCorners[n])
                     settings.performance_corner=int(n);
             settings.performance_mode=launch.settings.performance_mode;
+#if defined(MSCHARGED_GLES)
+            settings.cel_shading=launch.settings.cel_shading;
+            settings.outlines=launch.settings.outlines;
+            settings.outline_thickness=launch.settings.outline_thickness;
+            settings.simple_textures=launch.settings.simple_textures;
+#endif
             settings.picture_style=launch.settings.picture=="soft" ? 1 : 0;
             settings.sharp=launch.settings.picture!="clean";
             settings.upscaling_shown=nativeSend && renderResolution!="window";
@@ -4136,7 +4293,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 if(change.value>=0 && std::size_t(change.value)<displayResolutions.size()
                    && displayResolutions[std::size_t(change.value)]!=renderResolution) {
                     renderResolution=displayResolutions[std::size_t(change.value)];
-                    VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+                    applyRenderScale();
                     mscharged::platform::SessionLogLine("Display: 3D resolution "+renderResolution+" (Settings)");
                     launch.settings.resolution=renderResolution;
                     save=[value=renderResolution](mscharged::Settings& s) { s.resolution=value; };
@@ -4244,6 +4401,31 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                     +" from the next match (Settings)");
                 save=[on](mscharged::Settings& s) { s.performance_mode=on; };
                 break;
+#if defined(MSCHARGED_GLES)
+            case GameSetting::CelShading:
+                launch.settings.cel_shading=on;
+                ApplyHandheldLook(launch.settings);
+                save=[on](mscharged::Settings& s) { s.cel_shading=on; };
+                break;
+            case GameSetting::Outlines:
+                launch.settings.outlines=on;
+                ApplyHandheldLook(launch.settings);
+                save=[on](mscharged::Settings& s) { s.outlines=on; };
+                break;
+            case GameSetting::OutlineThickness:
+                launch.settings.outline_thickness=std::clamp(change.value,mscharged::kMinOutlineThickness,
+                    mscharged::kMaxOutlineThickness);
+                ApplyHandheldLook(launch.settings);
+                save=[thickness=launch.settings.outline_thickness](mscharged::Settings& s) {
+                    s.outline_thickness=thickness;
+                };
+                break;
+            case GameSetting::SimpleTextures:
+                launch.settings.simple_textures=on;
+                ApplyHandheldLook(launch.settings);
+                save=[on](mscharged::Settings& s) { s.simple_textures=on; };
+                break;
+#endif
             case GameSetting::PictureStyle:
             case GameSetting::Upscaling:
             case GameSetting::TvBorder: {
@@ -5870,8 +6052,14 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         // the session log (logs/ beside this executable), independently of the
         // working directory.
         const auto sessionLog=mscharged::platform::SessionLogPath();
-        const auto frameTiming=mscharged::runtime::FrameTimingLog::FromSettings(launch.settings.frame_logging,
+        auto frameTiming=mscharged::runtime::FrameTimingLog::FromSettings(launch.settings.frame_logging,
             sessionLog.empty() ? executableDirectory/"logs" : sessionLog.parent_path());
+#if defined(MSCHARGED_GLES)
+        // Handhelds always say how fast they run: one line in the session log
+        // every ten seconds, from the same measurements, kept in memory only.
+        const bool shortTiming=!frameTiming;
+        if(shortTiming) frameTiming=std::make_unique<mscharged::runtime::FrameTimingLog>(nullptr,std::filesystem::path{});
+#endif
         auto* takeStadium=reinterpret_cast<int(*)()>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_take_stadium"));
         // The frame log also times the GX pipeline's phases (off otherwise).
@@ -6872,7 +7060,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                             : texts::T("menus.messages.resolution_lowest",{{"resolution",name}});
                     } else {
                         renderResolution=next;
-                        VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+                        applyRenderScale();
                         const std::string width=std::to_string(mscharged::RenderWidth(renderResolution,
                             picture.width));
                         const std::string height=std::to_string(mscharged::RenderHeight(renderResolution,
@@ -6907,6 +7095,18 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 }
             }
             const auto now=std::chrono::steady_clock::now();
+            if(menuDpad) {
+                ChargedMenuDpad dpad{};
+                for(int channel=0;channel<4;++channel) {
+                    const auto pad=mscharged::platform::TakeDesktopDpad(channel);
+                    dpad.focus[channel]=pad.focus;
+                    dpad.held[channel]=pad.held;
+                    dpad.pressed[channel]=pad.pressed;
+                }
+                menuDpad(&dpad,sizeof dpad);
+                mscharged::platform::SetDesktopMatch(dpad.match!=0,
+                    {dpad.off_ball[0]!=0,dpad.off_ball[1]!=0,dpad.off_ball[2]!=0,dpad.off_ball[3]!=0});
+            }
             if(framePacing) framePacing->Update(now);
             serviceChallengeCard(now);
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
@@ -6919,6 +7119,9 @@ int mscharged::RunOriginalGame(int argc, char** argv,
             if(menuInput && !liveHolds) menuInput->Service(now);
 #else
             if(menuInput) menuInput->Service(now);
+#endif
+#if defined(MSCHARGED_HANDHELD_MENU)
+            serviceHandheldMenu(now);
 #endif
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
             if(hostMenus) {
@@ -7543,7 +7746,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 const auto statusButton=[&] { return inWindow(hostOverlay->StatusActionArea()); };
                 bool hover=false;
                 int sideHover=-1;
-#if !defined(__SWITCH__) // no mouse there (and sdl3on2 has no SDL_GetMouseFocus)
+#if !defined(MSCHARGED_SDL3ON2) // no mouse there (and sdl3on2 has no SDL_GetMouseFocus)
                 if(const auto button=statusButton(); button && SDL_GetMouseFocus()==host.window) {
                     float mouseX=0,mouseY=0;
                     SDL_GetMouseState(&mouseX,&mouseY);
@@ -7579,7 +7782,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                     else if(within(statusArea,press)) (friendBoxShown ? sStatusFriends : sStatusCancels).fetch_add(1);
                 }
 #endif
-#if defined(MSCHARGED_HAS_ONLINE_SERVER_OVERRIDE) && !defined(__SWITCH__)
+#if defined(MSCHARGED_HAS_ONLINE_SERVER_OVERRIDE) && !defined(MSCHARGED_SDL3ON2)
                 // WATCH AGAIN and EXIT light up as the mouse moves over them
                 // (the arrows and the controllers light them too).
                 if(watchEnd.up && SDL_GetMouseFocus()==host.window) {
@@ -7669,6 +7872,11 @@ int mscharged::RunOriginalGame(int argc, char** argv,
                 observeOptions(); observeBoot(); observePresence(); observeCompetitive(); observeDraft(); observeRanked(); observeNetplay(); observeOnlineMatch(); observeReplays(); AuroraGXEndDrawReceipt(); ++frames;
                 mscharged::platform::FrameFinished(); // the freeze watch (#121)
                 if(frameTiming){ if(takeStadium)frameTiming->SetArena(takeStadium()); frameTiming->EndFrame(ReadFrameTimingCounters()); }
+#if defined(MSCHARGED_GLES)
+                if(shortTiming)
+                    if(const std::string line=frameTiming->TakeShortSummary(10.0);!line.empty())
+                        mscharged::platform::SessionLogLine(line);
+#endif
                 // Nothing else drains once no host observation is due: without
                 // this the buffer grows every frame until Aurora aborts on its
                 // 4 GiB size limit. Draining waits only for the queued backlog.

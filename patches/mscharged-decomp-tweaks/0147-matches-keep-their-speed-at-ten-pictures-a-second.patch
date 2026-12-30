@@ -1,0 +1,28 @@
+From: mscharged-port
+Subject: A slow handheld keeps the match at its speed down to 10 pictures a second
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Three steps for one picture were too few: at 15 pictures a second a match ran at
+75% to 90% of its speed. Five keep it right; below 10 it still slows down.
+
+diff --git a/src/Game/Task/FixedUpdateTask.cpp b/src/Game/Task/FixedUpdateTask.cpp
+index 2f9fb24a..cc45a5c7 100644
+--- a/src/Game/Task/FixedUpdateTask.cpp
++++ b/src/Game/Task/FixedUpdateTask.cpp
+@@ -401,11 +401,12 @@ void FixedUpdateTask::Run(float dt)
+         mAccumulatedDeltaT += dt * mTimeScale;
+ #endif
+ #if defined(MSCHARGED_GLES)
+-        // A handheld too slow for a scene runs at most three steps (60 ms) for
+-        // one picture: the match slows down a little instead of the characters
+-        // jumping ahead, and a slow frame does not make the next one slower.
++        // A handheld too slow for a scene runs at most five steps (100 ms) for
++        // one picture: the match keeps its speed down to 10 pictures a second
++        // and then slows down, so that a slow frame does not make the next one
++        // slower without end.
+         // Two machines playing each other keep the real time.
+-        while (mAccumulatedDeltaT >= 4.0f * g_fFixedUpdateTick && !g_pNetworkSession->IsLiveNetworkGame())
++        while (mAccumulatedDeltaT >= 6.0f * g_fFixedUpdateTick && !g_pNetworkSession->IsLiveNetworkGame())
+         {
+             mAccumulatedDeltaT -= g_fFixedUpdateTick;
+         }

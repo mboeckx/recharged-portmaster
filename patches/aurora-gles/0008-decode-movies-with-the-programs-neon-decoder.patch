@@ -1,0 +1,42 @@
+From: mscharged-port
+Subject: Decode movies with the program's NEON decoder
+Upstream-base: d664382f57002fbff143911c81b06b7e7a4b3ab4
+Classification: Linux handheld host (GLES layer). Apply after patches/aurora.
+
+The generic decoder is scalar code, too slow for a handheld's cores. The game's
+shared library finds it by name, so it hands over to the program's own.
+
+diff --git a/lib/dolphin/thp/THPDec.cpp b/lib/dolphin/thp/THPDec.cpp
+index 0644130..caaa8d5 100644
+--- a/lib/dolphin/thp/THPDec.cpp
++++ b/lib/dolphin/thp/THPDec.cpp
+@@ -553,6 +553,13 @@ bool decode_and_write_block(BitReader& reader, DecodeContext& context, size_t co
+ } // namespace
+ 
+ extern "C" {
++#if defined(MSCHARGED_GLES)
++// The program's NEON decoder, where it has one; negative: decode here.
++__attribute__((weak)) s32 MschargedDecodeThpVideo(const void* file, size_t fileSize, void* tileY, size_t sizeY,
++                                                  void* tileU, size_t sizeU, void* tileV, size_t sizeV, u32 width,
++                                                  u32 height);
++#endif
++
+ BOOL THPInit(void) { return TRUE; }
+ 
+ static s32 decode_video(const void* file, size_t fileSize,
+@@ -564,6 +571,15 @@ static s32 decode_video(const void* file, size_t fileSize,
+   if (tileY == nullptr || tileU == nullptr || tileV == nullptr) {
+     return kNoOutput;
+   }
++#if defined(MSCHARGED_GLES)
++  if (MschargedDecodeThpVideo != nullptr) {
++    const s32 result = MschargedDecodeThpVideo(file, fileSize, tileY, sizeY, tileU, sizeU, tileV, sizeV, expectedWidth,
++                                               expectedHeight);
++    if (result >= 0) {
++      return result;
++    }
++  }
++#endif
+ 
+   DecodeContext context{};
+   const s32 headerResult = parse_headers(file, fileSize, context);

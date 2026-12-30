@@ -32,6 +32,26 @@ if(MSCHARGED_BUILD_GX_CHECK)
 endif()
 
 # Native SDK ownership/desktop raw transport, without a game input manager.
+# A handheld's pad without sticks; built on its own (BUILD_TESTING is off there).
+if(MSCHARGED_GLES)
+    add_executable(menu_focus_tests EXCLUDE_FROM_ALL tests/menu_focus.cpp)
+    target_compile_features(menu_focus_tests PRIVATE cxx_std_20)
+    target_include_directories(menu_focus_tests PRIVATE src)
+    add_executable(stickless_pad_tests EXCLUDE_FROM_ALL tests/stickless_pad.cpp)
+    target_compile_features(stickless_pad_tests PRIVATE cxx_std_20)
+    target_compile_definitions(stickless_pad_tests PRIVATE MSCHARGED_NATIVE=1 TARGET_PC=1 AURORA_WII_CLOCK=1)
+    target_include_directories(stickless_pad_tests PRIVATE
+        "${MSCHARGED_PREPARED}/include" "${MSCHARGED_PREPARED}/libs/RVL_SDK/include")
+    target_link_libraries(stickless_pad_tests PRIVATE charged_native_hardware_owner)
+    add_executable(handheld_menu_tests EXCLUDE_FROM_ALL tests/handheld_menu.cpp src/runtime/handheld_menu.cpp
+        src/ui/draw_raster.cpp)
+    target_compile_features(handheld_menu_tests PRIVATE cxx_std_20)
+    target_include_directories(handheld_menu_tests PRIVATE src)
+    target_compile_definitions(handheld_menu_tests PRIVATE
+        MSCHARGED_TEST_FONT="${PROJECT_SOURCE_DIR}/assets/launcher/LiberationSans-Bold.ttf")
+    target_link_libraries(handheld_menu_tests PRIVATE imgui)
+endif()
+
 # The explicit desktop profile composes with the existing movie AI owner.
 if(BUILD_TESTING)
     include(cmake/MovieHardware.cmake)
