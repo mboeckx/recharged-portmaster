@@ -39,12 +39,12 @@ for later starts. No game data is included.
 
 There is no motion: Y and L2 stand for shaking the Remote and the Nunchuk. The
 menus have no pointer: a golden frame shows the button A presses, and the D-pad
-moves it to the nearest one that way (hold it to go on). ZyperOS keeps the FUNCTION button for
-itself. A controller with sticks plays as on PC. Other buttons are set in
-`recharged.ini`.
+moves it to the nearest one that way (hold it to go on). ZyperOS keeps the
+FUNCTION button for itself. A controller with sticks plays as on PC. Other
+buttons are set in `recharged.ini`.
 
-While a pass is on its way to your player, or the ball lies loose at their feet, A
-stays a first-time shot.
+While a pass is on its way to your team, or the ball lies loose at your player's
+feet, A stays a first-time shot.
 
 ## Super Strikes
 
